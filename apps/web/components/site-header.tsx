@@ -2,6 +2,7 @@ import Link from "next/link";
 import { getSession } from "@/lib/auth";
 import { Button } from "@/components/ui/button";
 import { UserMenu } from "@/components/user-menu";
+import { JoinRoomDialog } from "@/components/room/join-room-dialog";
 
 export async function SiteHeader() {
   const session = await getSession();
@@ -19,6 +20,7 @@ export async function SiteHeader() {
           <Button variant="ghost" render={<Link href="/games" />} nativeButton={false}>
             Games
           </Button>
+          <JoinRoomDialog />
           <UserMenu name={user.name ?? "Player"} email={user.email} image={user.image} />
         </nav>
       </div>

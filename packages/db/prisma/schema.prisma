@@ -74,6 +74,7 @@ model Game {
   id         String  @id @default(cuid())
   slug       String  @unique // "jigsaw"
   name       String
+  description String? // one or two sentences for the game page
   thumbnail  String
   minPlayers Int     @default(1)
   maxPlayers Int     @default(8)

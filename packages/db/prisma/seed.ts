@@ -1,20 +1,45 @@
 import "./env.ts";
 import { prisma } from "../src/client.ts";
 
+// enabled: false rows show as "coming soon" cards in the catalogue.
+const games = [
+  {
+    slug: "jigsaw",
+    name: "Co-op Jigsaw",
+    description:
+      "Solve one jigsaw together on a shared board. Snap pieces into place to earn points, and finish as a team.",
+    thumbnail: "/games/jigsaw.svg",
+    minPlayers: 1,
+    maxPlayers: 8,
+    enabled: true,
+  },
+  {
+    slug: "draw-guess",
+    name: "Draw & Guess",
+    description: "Take turns sketching a secret word while everyone else races to guess it.",
+    thumbnail: "/games/draw-guess.svg",
+    minPlayers: 3,
+    maxPlayers: 8,
+    enabled: false,
+  },
+  {
+    slug: "trivia",
+    name: "Trivia Night",
+    description: "Quick-fire quiz rounds. Answer fast for more points.",
+    thumbnail: "/games/trivia.svg",
+    minPlayers: 2,
+    maxPlayers: 8,
+    enabled: false,
+  },
+];
+
 async function main() {
-  const jigsaw = await prisma.game.upsert({
-    where: { slug: "jigsaw" },
-    update: {},
-    create: {
-      slug: "jigsaw",
-      name: "Co-op Jigsaw",
-      thumbnail: "/games/jigsaw.svg",
-      minPlayers: 1,
-      maxPlayers: 8,
-      enabled: true,
-    },
-  });
-  console.log(`Seeded game: ${jigsaw.name} (${jigsaw.slug})`);
+  for (const game of games) {
+    // Update too, so re-running the seed fixes names, limits and thumbnails.
+    const { slug, ...data } = game;
+    await prisma.game.upsert({ where: { slug }, update: data, create: game });
+    console.log(`Seeded game: ${game.name} (${slug})${game.enabled ? "" : " [coming soon]"}`);
+  }
 }
 
 main()
