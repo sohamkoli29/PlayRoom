@@ -8,6 +8,8 @@ import { startBlockReason, type AckResponse, type RoomInfo } from "@playroom/sha
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { GameCallStrip, LobbyCall } from "@/components/call/call-panel";
+import { useCall } from "@/components/call/call-provider";
 import { JigsawSettingsPanel } from "@/games/jigsaw/settings-panel";
 import { useRoomSocket } from "@/lib/socket";
 import { useRoomStore } from "@/store/room-store";
@@ -38,6 +40,7 @@ export function Lobby({ initial, youId }: Props) {
   const connection = useRoomStore((s) => s.connection);
   const error = useRoomStore((s) => s.error);
   const live = useRoomStore((s) => s.room);
+  const call = useCall();
 
   if (connection === "left") {
     return (
@@ -81,23 +84,37 @@ export function Lobby({ initial, youId }: Props) {
         </div>
         <div className="flex items-center gap-2">
           <Badge variant="secondary">{STATUS_LABEL[status]}</Badge>
-          <LeaveRoomButton onLeave={actions.leave} />
+          <LeaveRoomButton
+            onLeave={async () => {
+              const result = await actions.leave();
+              if (result.ok) call.leave();
+              return result;
+            }}
+          />
         </div>
       </div>
 
       <ConnectionBanner connection={connection} />
 
       {status === "PLAYING" && (
-        <Card className="border-dashed">
-          <CardContent className="flex min-h-64 flex-col items-center justify-center gap-3 text-center">
-            <Gamepad2 className="size-10 text-muted-foreground" />
-            <p className="text-lg font-medium">Game area — test game arrives in Milestone 6</p>
-          </CardContent>
-        </Card>
+        <div className="flex flex-col gap-4 lg:flex-row lg:items-start">
+          {/* Above the board on mobile, beside it on desktop. */}
+          <Card className="min-w-0 flex-1 border-dashed lg:order-first">
+            <CardContent className="flex min-h-64 flex-col items-center justify-center gap-3 text-center">
+              <Gamepad2 className="size-10 text-muted-foreground" />
+              <p className="text-lg font-medium">Game area — test game arrives in Milestone 6</p>
+            </CardContent>
+          </Card>
+          <div className="order-first lg:order-last">
+            <GameCallStrip />
+          </div>
+        </div>
       )}
 
       <div className="grid items-start gap-6 lg:grid-cols-[1fr_22rem]">
         <div className="flex flex-col gap-6">
+          {inLobby && <LobbyCall />}
+
           {inLobby && (
             <Card>
               <CardHeader>

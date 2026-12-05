@@ -103,6 +103,25 @@ Every socket payload is checked with the Zod schemas in `packages/shared` (`sche
 
 Production start command (Render): `pnpm --filter @playroom/game-server start`, which runs the TypeScript source with `tsx` (the workspace packages ship TypeScript, so there is no separate JS build). Set `/health` as the health check.
 
+## LiveKit setup (video and audio)
+
+Video and audio run on LiveKit Cloud's free **Build** plan. PlayRoom never relays media itself: each player sends one stream to LiveKit, which forwards it to the others. When the plan's monthly allowance is used up, new connections fail (they are never billed) and the room shows "Video is unavailable right now — the game still works".
+
+1. Sign in at [cloud.livekit.io](https://cloud.livekit.io) and create a project (for example "playroom").
+2. **Settings → API keys**: create a key. Copy the **API key** into `LIVEKIT_API_KEY` and the **API secret** into `LIVEKIT_API_SECRET` in `apps/web/.env.local`.
+3. Copy the project's **WebSocket URL** (starts with `wss://`) into `NEXT_PUBLIC_LIVEKIT_URL` in the same file.
+4. Restart `pnpm dev`. When you deploy (Milestone 6), add the same three variables to Vercel. The game server needs none of them.
+
+How the call works:
+
+- `/room/CODE` mounts one LiveKit room (`playroom-CODE`) for the whole page (`components/call/call-provider.tsx`), so the call stays connected from lobby to game to results.
+- Pressing **Join call** calls `POST /api/livekit-token`. Next.js checks the session and room seat, then signs a 2-hour token with `livekit-server-sdk` (identity = user id, name = display name, metadata = `{ image }`). The API secret stays on the server.
+- Camera is published at 360p / 15 fps with simulcast; adaptive stream and dynacast mean hidden or collapsed tiles stop downloading video.
+- The pre-join panel remembers camera/mic on-off and chosen devices in `localStorage`. Phones start with the camera off.
+- Shortcuts: **M** toggles the mic, **V** the camera (ignored while typing).
+- A tab hidden for over 5 minutes leaves the call and rejoins when it's visible again. Leaving the room, or the page, ends the call.
+- If the camera or mic is blocked, the player joins without it and sees how to allow it. If the token or connection fails, the game keeps working and a Retry button appears.
+
 ## Root scripts
 
 | Script | What it does |

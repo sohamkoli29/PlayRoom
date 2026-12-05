@@ -7,6 +7,7 @@ import { getRoomForMember, joinRoom } from "@/lib/rooms";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { CallProvider } from "@/components/call/call-provider";
 import { JoinThisRoom } from "@/components/room/join-this-room";
 import { Lobby } from "@/components/room/lobby";
 import { PlayerList } from "@/components/room/player-list";
@@ -40,7 +41,12 @@ export default async function RoomPage(props: PageProps<"/room/[code]">) {
   }
 
   if (room.status === "FINISHED") return <FinishedRoom room={room} youId={user.id} />;
-  return <Lobby initial={room} youId={user.id} />;
+  // The call lives at this level, so it survives lobby → playing → results.
+  return (
+    <CallProvider code={room.code}>
+      <Lobby initial={room} youId={user.id} />
+    </CallProvider>
+  );
 }
 
 /** A finished room needs no live connection: just show who played. */

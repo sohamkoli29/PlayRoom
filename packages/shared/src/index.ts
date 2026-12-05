@@ -6,4 +6,5 @@ export * from "./schemas/profile.ts";
 export * from "./schemas/jigsaw.ts";
 export * from "./schemas/room.ts";
 export * from "./schemas/socket.ts";
+export * from "./schemas/call.ts";
 export * from "./socket-types.ts";
