@@ -36,7 +36,7 @@ export default async function ProfilePage() {
       </div>
 
       <div className="grid gap-4 sm:grid-cols-2">
-        <Stat label="Total points" value={user.totalPoints} />
+        <Stat label="Total points (credits)" value={user.totalPoints} />
         <Stat label="Games played" value={gamesPlayed} />
       </div>
 

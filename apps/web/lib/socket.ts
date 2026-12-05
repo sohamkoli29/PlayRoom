@@ -10,6 +10,7 @@ import {
   type ServerToClientEvents,
   type SocketTokenResponse,
 } from "@playroom/shared";
+import type { GameChannel } from "@/games/types";
 import { postJson } from "@/lib/post-json";
 import { useRoomStore } from "@/store/room-store";
 
@@ -34,6 +35,8 @@ async function fetchToken(code: string): Promise<TokenResult> {
 export function useRoomSocket(code: string, selfId: string) {
   const socketRef = useRef<RoomSocket | null>(null);
   const leavingRef = useRef(false);
+  // Game views subscribe here, so they can listen before or after the socket exists.
+  const gameHandlersRef = useRef(new Map<string, Set<(payload: unknown) => void>>());
 
   useEffect(() => {
     const store = useRoomStore.getState();
@@ -94,6 +97,10 @@ export function useRoomSocket(code: string, selfId: string) {
     socket.on(E.RoomState, (state) => store.setRoom(state));
     socket.on(E.ChatMessage, (message) => store.addMessage(message));
     socket.on(E.Reaction, (reaction) => store.addReaction(reaction));
+    // Anything that isn't a platform event is for the running game's view.
+    socket.onAny((event: string, payload: unknown) => {
+      gameHandlersRef.current.get(event)?.forEach((handler) => handler(payload));
+    });
     socket.on(E.PlayerLeft, ({ userId }) => {
       if (userId === selfId && !leavingRef.current) store.setConnection("left");
     });
@@ -117,11 +124,33 @@ export function useRoomSocket(code: string, selfId: string) {
       }
     }
 
+    // The running game's link to the game server: its own events, no platform ones.
+    const game: GameChannel = {
+      send: (event, payload) => {
+        const socket = socketRef.current as Socket | null;
+        if (!socket?.connected) return;
+        if (payload === undefined) socket.emit(event);
+        else socket.emit(event, payload);
+      },
+      on: (event, handler) => {
+        const handlers = gameHandlersRef.current;
+        const set = handlers.get(event) ?? new Set();
+        set.add(handler);
+        handlers.set(event, set);
+        return () => {
+          set.delete(handler);
+        };
+      },
+      sync: () => call((s) => s.emitWithAck(E.GameSync)),
+    };
+
     return {
+      game,
       setReady: (ready: boolean) => call((s) => s.emitWithAck(E.PlayerReady, { ready })),
       updateSettings: (settings: Record<string, unknown>) =>
         call((s) => s.emitWithAck(E.RoomSettings, settings)),
       startGame: () => call((s) => s.emitWithAck(E.GameStart)),
+      playAgain: () => call((s) => s.emitWithAck(E.GameAgain)),
       sendChat: (text: string) => call((s) => s.emitWithAck(E.ChatMessage, { text })),
       react: (emoji: ReactionEmoji) => call((s) => s.emitWithAck(E.Reaction, { emoji })),
       /** room:leave over the socket; falls back to the REST route if that fails. */

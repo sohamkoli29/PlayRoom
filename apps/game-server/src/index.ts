@@ -17,7 +17,7 @@ app.use(cors({ origin: env.clientOrigins }));
 
 // Render's health check and the landing page's warm-up ping hit this.
 app.get("/health", (_req, res) => {
-  res.json({ status: "ok", uptime: Math.round(process.uptime()) });
+  res.json({ ok: true, uptime: Math.round(process.uptime()) });
 });
 
 const httpServer = createServer(app);

@@ -1,6 +1,7 @@
 // The contract every game implements on the server (doc: "Project folder structure").
 // Platform code (RoomManager) owns rooms, presence and chat; a GameModule owns one
 // running game's state and rules. Defined in Milestone 4, first used in Milestone 6.
+// The platform creates one GameModule instance per game played (see registry.ts).
 
 export type GamePlayer = { id: string; name: string; image: string | null; online: boolean };
 
@@ -16,7 +17,10 @@ export interface GameContext<Settings> {
   broadcast(event: string, payload: unknown): void;
   /** Send an event to one player's open tabs. */
   sendTo(userId: string, event: string, payload: unknown): void;
-  /** End the game: the platform writes results to Neon and emits game:over. */
+  /**
+   * End the game: the platform emits game:over, writes results to Neon in one
+   * transaction and disposes the module. Calls after the first are ignored.
+   */
   endGame(scores: FinalScore[]): void;
 }
 
@@ -28,7 +32,10 @@ export interface GameModule<Settings = unknown, State = unknown> {
 
   /** The host pressed Start: build the initial state. */
   onInit(ctx: GameContext<Settings>): void;
-  /** A player joined or rejoined mid-game: send them the full state. */
+  /**
+   * A player joined or rejoined mid-game, or their game view asked for a resync
+   * (game:sync): send them the full state. May be called more than once per player.
+   */
   onJoin(ctx: GameContext<Settings>, userId: string): void;
   /**
    * A game event from a player. `payload` is untrusted: validate it with the
@@ -39,4 +46,9 @@ export interface GameModule<Settings = unknown, State = unknown> {
   onLeave(ctx: GameContext<Settings>, userId: string): void;
   /** Snapshot of the game's state (for late joiners and debugging). */
   getState(): State;
+  /** Stop every timer. Called once the game is over or the room closes. */
+  dispose(): void;
 }
+
+/** Makes a fresh GameModule for one game. */
+export type GameModuleFactory = () => GameModule;

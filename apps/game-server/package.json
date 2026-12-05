@@ -5,20 +5,22 @@
   "type": "module",
   "scripts": {
     "dev": "tsx watch src/index.ts",
-    "build": "tsc --noEmit",
-    "start": "tsx src/index.ts",
+    "build": "tsup",
+    "start": "node dist/index.js",
     "typecheck": "tsc --noEmit",
     "lint": "eslint ."
   },
   "dependencies": {
     "@playroom/db": "workspace:*",
     "@playroom/shared": "workspace:*",
+    "@prisma/adapter-pg": "7.10.1",
+    "@prisma/client": "7.10.1",
     "cors": "^2.8.6",
     "dotenv": "^17.2.0",
     "express": "^5.3.0",
     "jose": "^6.3.0",
+    "pg": "^8.23.1",
     "socket.io": "^4.8.4",
-    "tsx": "^4.23.15",
     "zod": "^4.6.7"
   },
   "devDependencies": {
@@ -26,6 +28,11 @@
     "@types/express": "^5.0.6",
     "@types/node": "^22.15.0",
     "socket.io-client": "^4.8.4",
+    "tsup": "^9.0.0",
+    "tsx": "^4.23.15",
     "typescript": "~6.0.3"
+  },
+  "engines": {
+    "node": "22.x"
   }
 }

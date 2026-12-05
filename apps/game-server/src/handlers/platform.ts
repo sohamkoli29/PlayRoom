@@ -15,6 +15,8 @@ import type { AppSocket } from "../types.ts";
 
 type Result = AckResponse | Promise<AckResponse>;
 
+const PLATFORM_EVENTS: ReadonlySet<string> = new Set(Object.values(E));
+
 /**
  * Registers one client event. Nothing from the wire is trusted: the payload is
  * parsed with its shared Zod schema and the ack is only called if it's a function.
@@ -52,8 +54,26 @@ export function registerPlatformHandlers(socket: AppSocket, rooms: RoomManager) 
   on(socket, E.PlayerReady, playerReadySchema, ({ ready }) => rooms.setReady(socket, ready));
   on(socket, E.RoomSettings, roomSettingsSchema, (settings) => rooms.updateSettings(socket, settings));
   on(socket, E.GameStart, null, () => rooms.start(socket));
+  on(socket, E.GameAgain, null, () => rooms.playAgain(socket));
+  on(socket, E.GameSync, null, () => rooms.syncGame(socket));
   on(socket, E.ChatMessage, chatSendSchema, ({ text }) => rooms.chat(socket, text));
   on(socket, E.Reaction, reactionSendSchema, ({ emoji }) => rooms.react(socket, emoji));
+
+  // Every other event belongs to the running game: RoomManager hands it to the
+  // room's GameModule, which validates the payload with its own Zod schema.
+  socket.onAny((event: unknown, ...args: unknown[]) => {
+    if (typeof event !== "string" || PLATFORM_EVENTS.has(event)) return;
+    const last = args.at(-1);
+    const ack = typeof last === "function" ? (last as Ack) : null;
+    const payload = ack ? args.slice(0, -1)[0] : args[0];
+    try {
+      const result = rooms.gameEvent(socket, event, payload);
+      ack?.(result);
+    } catch (error) {
+      console.error(`[socket] game event ${event} failed`, error);
+      ack?.({ ok: false, error: "Something went wrong on the game server" });
+    }
+  });
 
   socket.on("disconnect", () => rooms.disconnect(socket));
 }

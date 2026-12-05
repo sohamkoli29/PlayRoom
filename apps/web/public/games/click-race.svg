@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 240">
+  <rect width="400" height="240" fill="#fef3c7"/>
+  <rect x="40" y="150" width="90" height="22" rx="11" fill="#f59e0b"/>
+  <rect x="40" y="182" width="150" height="22" rx="11" fill="#d97706"/>
+  <circle cx="270" cy="112" r="72" fill="#f97316" stroke="#7c2d12" stroke-width="4"/>
+  <text x="270" y="128" font-family="Arial, sans-serif" font-size="44" font-weight="700" fill="#fff" text-anchor="middle">TAP</text>
+  <text x="60" y="110" font-family="Arial, sans-serif" font-size="52" font-weight="700" fill="#7c2d12">30s</text>
+</svg>

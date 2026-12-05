@@ -10,7 +10,9 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { GameCallStrip, LobbyCall } from "@/components/call/call-panel";
 import { useCall } from "@/components/call/call-provider";
+import { GAME_RULES } from "@/games/catalog";
 import { JigsawSettingsPanel } from "@/games/jigsaw/settings-panel";
+import { GameView, hasGameView } from "@/games/registry";
 import { useRoomSocket } from "@/lib/socket";
 import { useRoomStore } from "@/store/room-store";
 import { ChatPanel } from "./chat-panel";
@@ -18,6 +20,7 @@ import { ConnectionBanner } from "./connection-banner";
 import { LeaveRoomButton } from "./leave-room-button";
 import { PlayerList, type PlayerListItem } from "./player-list";
 import { FloatingReactions, ReactionBar } from "./reactions";
+import { ResultsScreen } from "./results-screen";
 import { SettingsSummary } from "./settings-summary";
 import { ShareButtons } from "./share-buttons";
 import { StartButton } from "./start-button";
@@ -62,7 +65,17 @@ export function Lobby({ initial, youId }: Props) {
   const hostId = live?.hostId ?? initial.hostId;
   const settings = live?.settings ?? initial.settings;
   const isHost = hostId === youId;
-  const inLobby = status === "LOBBY";
+  const results = live?.results ?? null;
+  // Only a live room:state can say the game is running, so a stale page render
+  // never mounts the game view before the socket is ready.
+  const phase =
+    live?.status === "PLAYING" ? "playing" : status === "LOBBY" && results ? "results" : "lobby";
+  const inLobby = status === "LOBBY" && phase === "lobby";
+  const leave = async () => {
+    const result = await actions.leave();
+    if (result.ok) call.leave();
+    return result;
+  };
   // Presence dots only while connected; otherwise they'd show stale "online" states.
   const players: PlayerListItem[] = live
     ? live.players.map((p) => ({
@@ -84,27 +97,43 @@ export function Lobby({ initial, youId }: Props) {
         </div>
         <div className="flex items-center gap-2">
           <Badge variant="secondary">{STATUS_LABEL[status]}</Badge>
-          <LeaveRoomButton
-            onLeave={async () => {
-              const result = await actions.leave();
-              if (result.ok) call.leave();
-              return result;
-            }}
-          />
+          <LeaveRoomButton onLeave={leave} />
         </div>
       </div>
 
       <ConnectionBanner connection={connection} />
 
-      {status === "PLAYING" && (
+      {phase !== "lobby" && live && (
         <div className="flex flex-col gap-4 lg:flex-row lg:items-start">
-          {/* Above the board on mobile, beside it on desktop. */}
-          <Card className="min-w-0 flex-1 border-dashed lg:order-first">
-            <CardContent className="flex min-h-64 flex-col items-center justify-center gap-3 text-center">
-              <Gamepad2 className="size-10 text-muted-foreground" />
-              <p className="text-lg font-medium">Game area — test game arrives in Milestone 6</p>
-            </CardContent>
-          </Card>
+          {/* Above the board on mobile, beside it on desktop. The call stays connected. */}
+          <div className="min-w-0 flex-1 lg:order-first">
+            {phase === "results" && results ? (
+              <ResultsScreen
+                results={results}
+                youId={youId}
+                isHost={isHost}
+                presentIds={new Set(live.players.map((p) => p.id))}
+                onPlayAgain={actions.playAgain}
+                onLeave={leave}
+              />
+            ) : hasGameView(game.slug) ? (
+              <GameView
+                slug={game.slug}
+                youId={youId}
+                hostId={hostId}
+                players={live.players}
+                settings={settings}
+                channel={actions.game}
+              />
+            ) : (
+              <Card className="border-dashed">
+                <CardContent className="flex min-h-64 flex-col items-center justify-center gap-3 text-center">
+                  <Gamepad2 className="size-10 text-muted-foreground" />
+                  <p className="text-lg font-medium">{game.name} isn&apos;t playable yet</p>
+                </CardContent>
+              </Card>
+            )}
+          </div>
           <div className="order-first lg:order-last">
             <GameCallStrip />
           </div>
@@ -177,6 +206,8 @@ export function Lobby({ initial, youId }: Props) {
                     disabled={!connected}
                     onChange={(next) => void notify(actions.updateSettings(next))}
                   />
+                ) : GAME_RULES[game.slug] ? (
+                  <p className="text-sm text-muted-foreground">{GAME_RULES[game.slug]}</p>
                 ) : (
                   <SettingsSummary gameSlug={game.slug} settings={settings} />
                 )}

@@ -3,6 +3,8 @@ import Image from "next/image";
 import Link from "next/link";
 import { prisma } from "@playroom/db";
 import { requireUser } from "@/lib/auth";
+import { WarmGameServer } from "@/components/warm-game-server";
+import { GAME_BADGES } from "@/games/catalog";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -38,6 +40,7 @@ export default async function GamesPage() {
 
   return (
     <main className="mx-auto flex max-w-5xl flex-col gap-8 px-6 py-12">
+      <WarmGameServer />
       <h1 className="text-3xl font-bold tracking-tight">Games</h1>
 
       {games.length === 0 ? (
@@ -60,6 +63,9 @@ export default async function GamesPage() {
                   <CardTitle className="flex items-center gap-2">
                     {game.name}
                     {!game.enabled && <Badge variant="secondary">Coming soon</Badge>}
+                    {GAME_BADGES[game.slug] && (
+                      <Badge variant="outline">{GAME_BADGES[game.slug]}</Badge>
+                    )}
                   </CardTitle>
                   <CardDescription>
                     {game.minPlayers}–{game.maxPlayers} players

@@ -3,14 +3,18 @@ import {
   CHAT_RATE_LIMIT,
   PlatformEvents as E,
   REACTION_RATE_LIMIT,
+  creditsFor,
   gameSettingsSchemas,
   isKnownGameSlug,
   startBlockReason,
   type AckResponse,
+  type GameOverPayload,
   type ReactionEmoji,
   type RoomState,
   type RoomStatusValue,
 } from "@playroom/shared";
+import type { FinalScore, GameContext, GameModule } from "../games/GameModule.ts";
+import { getGameModuleFactory } from "../games/registry.ts";
 import { RateLimiter } from "../lib/rate-limit.ts";
 import type { AppServer, AppSocket } from "../types.ts";
 import {
@@ -19,6 +23,8 @@ import {
   markFinished,
   markPlaying,
   removeMember,
+  saveGameResults,
+  setHost,
   type MemberRow,
 } from "./room-db.ts";
 
@@ -28,6 +34,15 @@ type LivePlayer = MemberRow & {
   sockets: Set<string>;
   /** Runs out PLAYER_GRACE_MS after the last tab disconnects, then the seat is freed. */
   offlineTimer: NodeJS.Timeout | null;
+};
+
+/** One game being played in a room. */
+type RunningGame = {
+  module: GameModule;
+  ctx: GameContext<unknown>;
+  startedAt: number;
+  /** Everyone who played, with the name and avatar to show on the results screen. */
+  roster: Map<string, { name: string; image: string | null }>;
 };
 
 type LiveRoom = {
@@ -42,6 +57,14 @@ type LiveRoom = {
   /** Runs out EMPTY_ROOM_CLOSE_MS after the last player leaves, then the room is FINISHED. */
   emptyTimer: NodeJS.Timeout | null;
   starting: boolean;
+  game: RunningGame | null;
+  /** Last game's results, shown until the host presses "Play again". */
+  results: GameOverPayload | null;
+  /**
+   * Players who left while a game was running. Their seat row stays in Neon until
+   * game over, so their score can still be saved; then the seat is freed.
+   */
+  leftMidGame: Set<string>;
   /** Serialises this room's DB writes so they land in the order they happened. */
   dbQueue: Promise<unknown>;
   chatLimiter: RateLimiter;
@@ -100,7 +123,12 @@ export class RoomManager {
     player.offlineTimer = stopTimer(player.offlineTimer);
     room.emptyTimer = stopTimer(room.emptyTimer);
     await socket.join(code);
+    room.leftMidGame.delete(userId);
     this.broadcast(room);
+    if (room.game) {
+      room.game.roster.set(userId, { name: player.name, image: player.image });
+      this.runGame(room, (game) => game.module.onJoin(game.ctx, userId));
+    }
     return OK;
   }
 
@@ -162,6 +190,8 @@ export class RoomManager {
     if (room.starting) return fail("The game is already starting");
     const blocked = startBlockReason(this.stateOf(room), room.minPlayers);
     if (blocked) return fail(blocked);
+    const createGame = getGameModuleFactory(room.gameSlug);
+    if (!createGame) return fail("This game can't be played yet");
 
     room.starting = true;
     try {
@@ -174,9 +204,47 @@ export class RoomManager {
       room.starting = false;
     }
     room.status = "PLAYING";
+    room.results = null;
     for (const p of room.players.values()) p.ready = false;
-    // TODO(M6): hand over to the game's GameModule (onInit) here.
+    room.game = this.createGame(room, createGame());
     this.broadcast(room);
+    this.runGame(room, (game) => game.module.onInit(game.ctx));
+    return OK;
+  }
+
+  /** Host's "Play again" on the results screen: everyone goes back to the lobby. */
+  playAgain(socket: AppSocket): AckResponse {
+    const joined = this.joined(socket);
+    if ("error" in joined) return fail(joined.error);
+    const { room, player } = joined;
+    if (room.hostId !== player.id) return fail("Only the host can start another round");
+    if (room.status !== "LOBBY") return fail("The game is still running");
+    room.results = null;
+    for (const p of room.players.values()) p.ready = false;
+    this.broadcast(room);
+    return OK;
+  }
+
+  // ---------- game events (routed to the room's GameModule) ----------
+
+  /** A game view mounted and wants the full state again. */
+  syncGame(socket: AppSocket): AckResponse {
+    const joined = this.joined(socket);
+    if ("error" in joined) return fail(joined.error);
+    const { room, player } = joined;
+    if (room.game) this.runGame(room, (game) => game.module.onJoin(game.ctx, player.id));
+    return OK;
+  }
+
+  /** Any event that isn't a platform event. The payload is validated by the module. */
+  gameEvent(socket: AppSocket, event: string, payload: unknown): AckResponse {
+    const joined = this.joined(socket);
+    if ("error" in joined) return fail(joined.error);
+    const { room, player } = joined;
+    const game = room.game;
+    if (!game) return fail("No game is running");
+    if (!game.module.events.includes(event)) return fail("Unknown game event");
+    this.runGame(room, (g) => g.module.onEvent(g.ctx, player.id, event, payload));
     return OK;
   }
 
@@ -209,6 +277,8 @@ export class RoomManager {
   /** Stops every timer so the process can exit (SIGTERM). Live state is not saved. */
   shutdown() {
     for (const room of this.rooms.values()) {
+      room.game?.module.dispose();
+      room.game = null;
       room.emptyTimer = stopTimer(room.emptyTimer);
       for (const player of room.players.values()) {
         player.offlineTimer = stopTimer(player.offlineTimer);
@@ -255,6 +325,9 @@ export class RoomManager {
       players: new Map(),
       emptyTimer: null,
       starting: false,
+      game: null,
+      results: null,
+      leftMidGame: new Set(),
       dbQueue: Promise.resolve(),
       chatLimiter: new RateLimiter(CHAT_RATE_LIMIT.messages, CHAT_RATE_LIMIT.windowMs),
       reactionLimiter: new RateLimiter(REACTION_RATE_LIMIT.reactions, REACTION_RATE_LIMIT.windowMs),
@@ -298,6 +371,11 @@ export class RoomManager {
       }
     }
 
+    if (room.game) {
+      room.leftMidGame.add(userId);
+      this.runGame(room, (game) => game.module.onLeave(game.ctx, userId));
+    }
+
     this.io.to(room.code).emit(E.PlayerLeft, { userId });
     // Detach the leaver's tabs; their client shows "you left this room". Deferred a
     // tick so the room:leave acknowledgement reaches the tab that asked first.
@@ -310,7 +388,12 @@ export class RoomManager {
       }
     });
 
-    this.persist(room, () => removeMember(room.id, userId, newHostId));
+    if (room.game) {
+      // Seat row kept until game over so the score can be saved (see leftMidGame).
+      if (newHostId) this.persist(room, () => setHost(room.id, newHostId));
+    } else {
+      this.persist(room, () => removeMember(room.id, userId, newHostId));
+    }
     console.log(`[rooms] ${room.code}: ${userId} left${newHostId ? `, host → ${newHostId}` : ""}`);
     if (room.players.size === 0) this.startEmptyTimer(room);
     this.broadcast(room);
@@ -324,7 +407,10 @@ export class RoomManager {
   private closeRoom(room: LiveRoom) {
     if (room.players.size > 0 || this.rooms.get(room.code) !== room) return;
     this.rooms.delete(room.code);
-    this.persist(room, () => markFinished(room.id));
+    room.game?.module.dispose();
+    room.game = null;
+    const leftUserIds = [...room.leftMidGame];
+    this.persist(room, () => markFinished(room.id, leftUserIds));
     console.log(`[rooms] ${room.code}: closed after being empty`);
   }
 
@@ -375,7 +461,88 @@ export class RoomManager {
       hostId: room.hostId,
       players,
       settings: room.settings,
+      results: room.results,
     };
+  }
+
+  private createGame(room: LiveRoom, module: GameModule): RunningGame {
+    const roster = new Map<string, { name: string; image: string | null }>();
+    for (const p of room.players.values()) roster.set(p.id, { name: p.name, image: p.image });
+    const game: RunningGame = {
+      module,
+      startedAt: Date.now(),
+      roster,
+      ctx: {
+        roomCode: room.code,
+        settings: room.settings,
+        players: () =>
+          [...room.players.values()]
+            .sort((a, b) => a.joinedAt.getTime() - b.joinedAt.getTime())
+            .map((p) => ({ id: p.id, name: p.name, image: p.image, online: p.sockets.size > 0 })),
+        broadcast: (event, payload) => this.emitRaw(room.code, event, payload),
+        sendTo: (userId, event, payload) => {
+          for (const socketId of room.players.get(userId)?.sockets ?? []) {
+            this.emitRaw(socketId, event, payload);
+          }
+        },
+        endGame: (scores) => this.finishGame(room, game, scores),
+      },
+    };
+    return game;
+  }
+
+  /** Calls into a game module; a bug in one game must not take the server down. */
+  private runGame(room: LiveRoom, call: (game: RunningGame) => void) {
+    if (!room.game) return;
+    try {
+      call(room.game);
+    } catch (error) {
+      console.error(`[rooms] ${room.code}: ${room.gameSlug} module threw`, error);
+    }
+  }
+
+  /** Game over: results to everyone, back to LOBBY, one DB transaction. */
+  private finishGame(room: LiveRoom, game: RunningGame, scores: FinalScore[]) {
+    if (room.game !== game) return;
+    room.game = null;
+    game.module.dispose();
+
+    const credits = creditsFor(scores);
+    const results: GameOverPayload = {
+      durationSec: Math.round((Date.now() - game.startedAt) / 1000),
+      scores: scores.map((s) => {
+        const who = game.roster.get(s.userId);
+        return {
+          ...s,
+          name: who?.name ?? "Player",
+          image: who?.image ?? null,
+          credits: credits.get(s.userId) ?? 0,
+        };
+      }),
+    };
+    // Status goes back to LOBBY (not FINISHED) so "Play again" works; FINISHED
+    // is only for closed rooms. The results screen shows until the host moves on.
+    room.status = "LOBBY";
+    room.results = results;
+    for (const p of room.players.values()) p.ready = false;
+    const leftUserIds = [...room.leftMidGame];
+    room.leftMidGame.clear();
+
+    this.io.to(room.code).emit(E.GameOver, results);
+    this.broadcast(room);
+    const rows = results.scores.map(({ userId, score, placed, credits }) => ({
+      userId,
+      score,
+      placed,
+      credits,
+    }));
+    this.persist(room, () => saveGameResults(room.id, rows, leftUserIds));
+    console.log(`[rooms] ${room.code}: game over after ${results.durationSec}s`);
+  }
+
+  /** Game modules use their own event names, outside the typed platform map. */
+  private emitRaw(target: string, event: string, payload: unknown) {
+    (this.io.to(target) as unknown as { emit(e: string, p: unknown): boolean }).emit(event, payload);
   }
 
   private broadcast(room: LiveRoom) {

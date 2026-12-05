@@ -1,5 +1,5 @@
 // Every Neon access the game server makes. Only durable, user-driven changes are
-// written (leave, host handover, game start, room close), never per-move state.
+// written (leave, host handover, game start, game over, room close), never per-move state.
 import { prisma, type Prisma } from "@playroom/db";
 import { playerName } from "@playroom/shared";
 
@@ -60,9 +60,45 @@ export async function markPlaying(roomId: string, settings: Record<string, unkno
   });
 }
 
-export async function markFinished(roomId: string) {
-  await prisma.room.update({
-    where: { id: roomId },
-    data: { status: "FINISHED", finishedAt: new Date() },
-  });
+/** Host handover on its own: a player who leaves mid-game keeps their seat row until game over. */
+export async function setHost(roomId: string, hostId: string) {
+  await prisma.room.update({ where: { id: roomId }, data: { hostId } });
+}
+
+export type ScoreRow = { userId: string; score: number; placed: number; credits: number };
+
+/**
+ * Game over, in one transaction: add each in-game score to RoomPlayer.score (the
+ * room's running total across "Play again" rounds), add each player's credits
+ * (the rank-based reward) to User.totalPoints, free the seats
+ * of players who left mid-game, and put the room back in LOBBY for "Play again".
+ */
+export async function saveGameResults(roomId: string, scores: ScoreRow[], leftUserIds: string[]) {
+  await prisma.$transaction([
+    ...scores.flatMap(({ userId, score, placed, credits }) => [
+      // updateMany: a seat freed through the web app's leave route is simply skipped.
+      prisma.roomPlayer.updateMany({
+        where: { roomId, userId },
+        data: { score: { increment: score }, placed: { increment: placed } },
+      }),
+      prisma.user.updateMany({ where: { id: userId }, data: { totalPoints: { increment: credits } } }),
+    ]),
+    ...(leftUserIds.length > 0
+      ? [prisma.roomPlayer.deleteMany({ where: { roomId, userId: { in: leftUserIds } } })]
+      : []),
+    prisma.room.update({ where: { id: roomId }, data: { status: "LOBBY" } }),
+  ]);
+}
+
+/** Room closed after being empty; seats of mid-game leavers are freed too. */
+export async function markFinished(roomId: string, leftUserIds: string[] = []) {
+  await prisma.$transaction([
+    ...(leftUserIds.length > 0
+      ? [prisma.roomPlayer.deleteMany({ where: { roomId, userId: { in: leftUserIds } } })]
+      : []),
+    prisma.room.update({
+      where: { id: roomId },
+      data: { status: "FINISHED", finishedAt: new Date() },
+    }),
+  ]);
 }

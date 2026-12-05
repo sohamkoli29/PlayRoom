@@ -3,8 +3,8 @@
   "extends": ["//"],
   "tasks": {
     "build": {
-      // No JS output: the server runs its TypeScript with tsx; build only type-checks.
-      "outputs": []
+      // tsup bundles src + workspace packages into dist/ (see tsup.config.ts).
+      "outputs": ["dist/**"]
     }
   }
 }
