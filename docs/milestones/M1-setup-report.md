@@ -100,4 +100,4 @@ chore: scaffold PlayRoom monorepo with Next.js, Prisma and game server
 6. **No Vercel deploy in this milestone.** The doc's roadmap puts a deploy in M1, but your plan schedules the first deploy for M6.
 7. **The game-server build will need a change in M4.** `tsc` builds it today. Once it imports the TypeScript-source workspace packages, Render's start command will need `tsx` or a bundler. I'll handle that in M4/M6.
 8. **To settle before M8:** the doc's risks table says to save board snapshots to Neon every 60 seconds. That conflicts with your rule against writing game state to the database during play.
-9. **Small note:** the `pg` driver prints an SSL-mode warning when the URL ends in `sslmode=require`. It's harmless. Changing it to `sslmode=verify-full` silences it.
+9. **SSL mode:** the `pg` driver warns when a URL uses `sslmode=require`, so the env files and examples now use `sslmode=verify-full`. That keeps the same strict behaviour and removes the warning.

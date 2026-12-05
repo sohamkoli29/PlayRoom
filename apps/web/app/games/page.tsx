@@ -1,6 +1,6 @@
 import Image from "next/image";
-import Link from "next/link";
 import { prisma } from "@playroom/db";
+import { requireUser } from "@/lib/auth";
 import { Button } from "@/components/ui/button";
 import {
   Card,
@@ -14,6 +14,8 @@ import {
 export const dynamic = "force-dynamic";
 
 export default async function GamesPage() {
+  await requireUser("/games");
+
   if (!process.env.DATABASE_URL) {
     return (
       <main className="mx-auto max-w-5xl px-6 py-12">
@@ -33,12 +35,7 @@ export default async function GamesPage() {
 
   return (
     <main className="mx-auto max-w-5xl px-6 py-12">
-      <div className="mb-8 flex items-center justify-between gap-4">
-        <h1 className="text-3xl font-bold tracking-tight">Games</h1>
-        <Button variant="ghost" render={<Link href="/" />} nativeButton={false}>
-          Home
-        </Button>
-      </div>
+      <h1 className="mb-8 text-3xl font-bold tracking-tight">Games</h1>
 
       {games.length === 0 ? (
         <p className="text-muted-foreground">

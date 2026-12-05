@@ -18,7 +18,8 @@ datasource db {
 
 model User {
   id            String       @id @default(cuid())
-  name          String?
+  name          String? // from Google, refreshed on each sign-in
+  displayName   String? // user's override from the profile page; null = use name
   email         String       @unique
   emailVerified DateTime? // required by the Auth.js Prisma adapter
   image         String?
