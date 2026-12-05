@@ -7,7 +7,7 @@ A free, web-based multiplayer games site. Friends sign in with Google, pick a ga
 ```text
 apps/
   web/            Next.js (App Router) + Tailwind + shadcn/ui → Vercel
-  game-server/    Node + Express (+ Socket.IO from Milestone 4) → Render
+  game-server/    Node + Express + Socket.IO (live rooms, lobby, chat) → Render
 packages/
   db/             Prisma schema, seed script and shared Prisma client
   shared/         Socket.IO event names, Zod schemas, shared types
@@ -57,6 +57,8 @@ pnpm workspaces + Turborepo. Workspace packages ship TypeScript source that the 
    - Web: http://localhost:3000 (catalogue at http://localhost:3000/games)
    - Game server health: http://localhost:4000/health
 
+   `pnpm dev` starts both apps together through Turborepo. The game server needs `GAME_SERVER_SECRET`, `DATABASE_URL` and `CLIENT_ORIGIN` in `apps/game-server/.env`, and the web app needs the same `GAME_SERVER_SECRET` plus `NEXT_PUBLIC_GAME_SERVER_URL` in `apps/web/.env.local`.
+
 ## Google OAuth setup
 
 PlayRoom signs users in with Google through Auth.js v5. Sessions are signed JWT cookies; the `User` and `Account` rows are saved in Neon on first sign-in.
@@ -78,12 +80,35 @@ PlayRoom signs users in with Google through Auth.js v5. Sessions are signed JWT 
 
 Every page except `/` and `/login` requires sign-in (enforced in `apps/web/proxy.ts`, Next.js 16's renamed middleware).
 
+## Game server (live rooms)
+
+`apps/game-server` is a long-running Node process (Vercel can't hold WebSockets). It owns everything live in a room: who is online, ready flags, host settings, chat and reactions. Neon is read when a room is first opened and written only when a player leaves, the host changes, the game starts or an empty room closes, never per move.
+
+How a browser connects:
+
+1. The lobby (`/room/CODE`) calls `POST /api/socket-token`. Next.js checks the session and the room seat, then signs a 5-minute JWT (HS256, `GAME_SERVER_SECRET`) with `{ userId, name, image, roomCode }`.
+2. Socket.IO connects to `NEXT_PUBLIC_GAME_SERVER_URL` with `auth: { token }`. `src/auth.ts` verifies it and rejects anything else. A fresh token is fetched on every reconnect.
+3. The client sends `room:join { code }`; the server answers with `room:state` to everyone in the room.
+
+Room rules (`src/rooms/RoomManager.ts`):
+
+- A player can have several tabs open; they're online while any tab is connected.
+- Closing every tab marks the player offline. Coming back within 60 seconds keeps the seat; after that the seat is freed as if they had left.
+- Leaving (`room:leave` or the timeout) deletes the seat and hands host to the earliest-joined remaining player.
+- An empty room is marked `FINISHED` after 10 minutes unless someone rejoins.
+- Only the host changes settings (lobby only) and starts the game. Every other online player must be ready; a host alone can start.
+- Chat: 1–300 characters, at most 5 messages per 5 seconds per player. Reactions use a fixed emoji set.
+
+Every socket payload is checked with the Zod schemas in `packages/shared` (`schemas/socket.ts`), and both apps share the typed event maps in `socket-types.ts`.
+
+Production start command (Render): `pnpm --filter @playroom/game-server start`, which runs the TypeScript source with `tsx` (the workspace packages ship TypeScript, so there is no separate JS build). Set `/health` as the health check.
+
 ## Root scripts
 
 | Script | What it does |
 | --- | --- |
 | `pnpm dev` | Web (:3000) and game server (:4000) in watch mode |
-| `pnpm build` | Production build of every app |
+| `pnpm build` | Production build of the web app; type-checks the game server |
 | `pnpm typecheck` | `tsc --noEmit` across the workspace |
 | `pnpm lint` | ESLint across the workspace |
 | `pnpm db:generate` | Regenerate the Prisma client (runs automatically before dev/build/typecheck) |

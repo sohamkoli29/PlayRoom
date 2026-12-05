@@ -6,19 +6,11 @@ import { requireUser } from "@/lib/auth";
 import { getRoomForMember, joinRoom } from "@/lib/rooms";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card";
-import { AutoRefresh } from "@/components/room/auto-refresh";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { JoinThisRoom } from "@/components/room/join-this-room";
-import { LeaveRoomButton } from "@/components/room/leave-room-button";
+import { Lobby } from "@/components/room/lobby";
 import { PlayerList } from "@/components/room/player-list";
 import { SettingsSummary } from "@/components/room/settings-summary";
-import { ShareButtons } from "@/components/room/share-buttons";
 
 export const dynamic = "force-dynamic";
 
@@ -26,12 +18,6 @@ export async function generateMetadata(props: PageProps<"/room/[code]">): Promis
   const code = roomCodeSchema.safeParse((await props.params).code);
   return { title: `Room ${code.success ? code.data : ""} · PlayRoom` };
 }
-
-const STATUS_LABEL: Record<RoomInfo["status"], string> = {
-  LOBBY: "In lobby",
-  PLAYING: "Playing",
-  FINISHED: "Finished",
-};
 
 export default async function RoomPage(props: PageProps<"/room/[code]">) {
   const { code: rawCode } = await props.params;
@@ -41,7 +27,7 @@ export default async function RoomPage(props: PageProps<"/room/[code]">) {
   if (!parsed.success) notFound();
 
   // Only the invite link (?join) joins automatically, and the param is always dropped
-  // straight away, so the 5-second refresh (or one racing a Leave) never re-seats anyone.
+  // straight away, so a refresh (or one racing a Leave) never re-seats anyone.
   const { join } = await props.searchParams;
   const room = await getRoomForMember(user.id, parsed.data);
   if (room === "missing") notFound();
@@ -53,53 +39,38 @@ export default async function RoomPage(props: PageProps<"/room/[code]">) {
     redirect(`/room/${parsed.data}`);
   }
 
-  const finished = room.status === "FINISHED";
+  if (room.status === "FINISHED") return <FinishedRoom room={room} youId={user.id} />;
+  return <Lobby initial={room} youId={user.id} />;
+}
+
+/** A finished room needs no live connection: just show who played. */
+function FinishedRoom({ room, youId }: { room: RoomInfo; youId: string }) {
   return (
     <main className="mx-auto flex max-w-3xl flex-col gap-6 px-6 py-12">
-      {!finished && <AutoRefresh />}
-
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
           <p className="text-sm text-muted-foreground">{room.game.name}</p>
           <h1 className="font-mono text-5xl font-bold tracking-[0.2em]">{room.code}</h1>
         </div>
         <div className="flex items-center gap-2">
-          <Badge variant={finished ? "outline" : "secondary"}>{STATUS_LABEL[room.status]}</Badge>
-          <LeaveRoomButton code={room.code} />
+          <Badge variant="outline">Finished</Badge>
+          <Button render={<Link href="/games" />} nativeButton={false}>
+            Back to games
+          </Button>
         </div>
       </div>
-
-      {!finished && (
-        <Card>
-          <CardHeader>
-            <CardTitle>Invite friends</CardTitle>
-            <CardDescription>
-              Share the code or the invite link. Friends sign in with Google and join straight away.
-            </CardDescription>
-          </CardHeader>
-          <CardContent>
-            <ShareButtons code={room.code} />
-          </CardContent>
-        </Card>
-      )}
-
       <div className="grid gap-6 sm:grid-cols-2">
         <Card>
           <CardHeader>
-            <CardTitle>
-              Players {room.players.length}/{room.game.maxPlayers}
-            </CardTitle>
-            <CardDescription>Updates every few seconds.</CardDescription>
+            <CardTitle>Players</CardTitle>
           </CardHeader>
           <CardContent>
-            <PlayerList players={room.players} youId={user.id} />
+            <PlayerList players={room.players} youId={youId} />
           </CardContent>
         </Card>
-
         <Card>
           <CardHeader>
             <CardTitle>Settings</CardTitle>
-            <CardDescription>The host can change these once the live lobby arrives.</CardDescription>
           </CardHeader>
           <CardContent>
             <SettingsSummary gameSlug={room.game.slug} settings={room.settings} />

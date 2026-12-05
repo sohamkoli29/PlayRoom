@@ -48,7 +48,7 @@ export type RoomPlayerInfo = { id: string; name: string; image: string | null; i
 export type RoomInfo = {
   code: string;
   status: RoomStatusValue;
-  game: { slug: string; name: string; maxPlayers: number };
+  game: { slug: string; name: string; minPlayers: number; maxPlayers: number };
   hostId: string;
   players: RoomPlayerInfo[];
   settings: Record<string, unknown>;

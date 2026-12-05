@@ -5,19 +5,27 @@
   "type": "module",
   "scripts": {
     "dev": "tsx watch src/index.ts",
-    "build": "tsc -p tsconfig.build.json",
-    "start": "node dist/index.js",
+    "build": "tsc --noEmit",
+    "start": "tsx src/index.ts",
     "typecheck": "tsc --noEmit",
     "lint": "eslint ."
   },
   "dependencies": {
+    "@playroom/db": "workspace:*",
+    "@playroom/shared": "workspace:*",
+    "cors": "^2.8.6",
+    "dotenv": "^17.2.0",
     "express": "^5.3.0",
-    "dotenv": "^17.2.0"
+    "jose": "^6.3.0",
+    "socket.io": "^4.8.4",
+    "tsx": "^4.23.15",
+    "zod": "^4.6.7"
   },
   "devDependencies": {
+    "@types/cors": "^2.8.19",
     "@types/express": "^5.0.6",
     "@types/node": "^22.15.0",
-    "tsx": "^4.23.15",
+    "socket.io-client": "^4.8.4",
     "typescript": "~6.0.3"
   }
 }

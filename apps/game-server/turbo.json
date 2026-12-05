@@ -1,0 +1,10 @@
+{
+  "$schema": "https://turborepo.com/schema.json",
+  "extends": ["//"],
+  "tasks": {
+    "build": {
+      // No JS output: the server runs its TypeScript with tsx; build only type-checks.
+      "outputs": []
+    }
+  }
+}

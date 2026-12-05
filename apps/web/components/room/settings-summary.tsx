@@ -1,18 +1,6 @@
 import { jigsawSettingsSchema, type JigsawSettings } from "@playroom/shared";
 import { getPoster } from "@/lib/posters";
-
-const KNOB_LABELS: Record<JigsawSettings["knobStyle"], string> = {
-  classic: "Classic",
-  peanut: "Peanut",
-  round: "Round bubble",
-  square: "Square (no knobs)",
-  mixed: "Mixed random",
-};
-const CUT_LABELS: Record<JigsawSettings["cutStyle"], string> = {
-  grid: "Straight grid",
-  wavy: "Wavy grid",
-  random: "Random cuts",
-};
+import { CUT_LABELS, KNOB_LABELS, timeLimitLabel } from "@/games/jigsaw/labels";
 
 function jigsawRows(s: JigsawSettings): [string, string][] {
   const image =
@@ -27,11 +15,11 @@ function jigsawRows(s: JigsawSettings): [string, string][] {
     ["Cut style", CUT_LABELS[s.cutStyle]],
     ["Rotation", s.rotation ? "90° steps" : "Off"],
     ["Ghost image", s.ghostImage ? "On" : "Off"],
-    ["Time limit", s.timeLimit === null ? "None" : `${s.timeLimit} min`],
+    ["Time limit", timeLimitLabel(s.timeLimit)],
   ];
 }
 
-/** Read-only view of the room's settings (editing arrives with the live lobby). */
+/** Read-only view of the room's settings, for players who aren't the host. */
 export function SettingsSummary({ gameSlug, settings }: { gameSlug: string; settings: unknown }) {
   const parsed = gameSlug === "jigsaw" ? jigsawSettingsSchema.safeParse(settings) : null;
   if (!parsed?.success) {

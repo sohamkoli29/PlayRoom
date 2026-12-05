@@ -4,6 +4,7 @@ import {
   gameSettingsSchemas,
   generateRoomCode,
   isKnownGameSlug,
+  playerName,
   type JoinErrorCode,
   type RoomInfo,
 } from "@playroom/shared";
@@ -18,10 +19,6 @@ function fail(status: number, error: string, reason?: JoinErrorCode): RoomResult
 
 function isUniqueViolation(error: unknown): boolean {
   return error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002";
-}
-
-export function playerName(user: { displayName: string | null; name: string | null }) {
-  return user.displayName ?? user.name ?? "Player";
 }
 
 /** Creates a room for an enabled game and seats the creator as host, in one transaction. */
@@ -137,7 +134,7 @@ export async function getRoomForMember(
       settings: true,
       createdAt: true,
       hostId: true,
-      game: { select: { slug: true, name: true, maxPlayers: true } },
+      game: { select: { slug: true, name: true, minPlayers: true, maxPlayers: true } },
       players: {
         orderBy: { joinedAt: "asc" },
         select: { user: { select: { id: true, name: true, displayName: true, image: true } } },
@@ -161,4 +158,19 @@ export async function getRoomForMember(
     settings: room.settings as Record<string, unknown>,
     createdAt: room.createdAt.toISOString(),
   };
+}
+
+/** Membership check for the socket token: a seat in a room that isn't finished. */
+export async function checkMembership(
+  userId: string,
+  code: string,
+): Promise<"ok" | "missing" | "not_member" | "finished"> {
+  const room = await prisma.room.findUnique({
+    where: { code },
+    select: { status: true, players: { where: { userId }, select: { id: true } } },
+  });
+  if (!room) return "missing";
+  if (room.players.length === 0) return "not_member";
+  if (room.status === "FINISHED") return "finished";
+  return "ok";
 }
