@@ -1,0 +1,24 @@
+{
+  "name": "playroom",
+  "private": true,
+  "packageManager": "pnpm@10.14.0",
+  "engines": {
+    "node": ">=20.19"
+  },
+  "scripts": {
+    "dev": "turbo run dev --filter=@playroom/web --filter=@playroom/game-server",
+    "build": "turbo run build",
+    "typecheck": "turbo run typecheck",
+    "lint": "turbo run lint",
+    "db:generate": "pnpm --filter @playroom/db db:generate",
+    "db:push": "pnpm --filter @playroom/db db:push",
+    "db:seed": "pnpm --filter @playroom/db db:seed",
+    "db:studio": "pnpm --filter @playroom/db db:studio"
+  },
+  "devDependencies": {
+    "turbo": "^2.11.13",
+    "typescript": "~6.0.3",
+    "eslint": "^9.39.5",
+    "typescript-eslint": "^8.74.0"
+  }
+}

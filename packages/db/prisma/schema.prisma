@@ -1,0 +1,121 @@
+// PlayRoom database schema. Neon stores only durable data:
+// users, rooms and results. Live game state never lives here.
+
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+  // .ts import paths so both tsx (game server, seed) and Next.js resolve the
+  // generated files straight from source.
+  moduleFormat        = "esm"
+  importFileExtension = "ts"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+// ---------- Auth.js tables (shape required by @auth/prisma-adapter) ----------
+
+model User {
+  id            String       @id @default(cuid())
+  name          String?
+  email         String       @unique
+  emailVerified DateTime? // required by the Auth.js Prisma adapter
+  image         String?
+  totalPoints   Int          @default(0)
+  createdAt     DateTime     @default(now())
+  updatedAt     DateTime     @updatedAt
+  accounts      Account[]
+  sessions      Session[]
+  hostedRooms   Room[]       @relation("host")
+  players       RoomPlayer[]
+}
+
+model Account {
+  userId            String
+  type              String
+  provider          String
+  providerAccountId String
+  refresh_token     String?
+  access_token      String?
+  expires_at        Int?
+  token_type        String?
+  scope             String?
+  id_token          String?
+  session_state     String?
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+  user              User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([provider, providerAccountId])
+}
+
+model Session {
+  sessionToken String   @unique
+  userId       String
+  expires      DateTime
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+  user         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model VerificationToken {
+  identifier String
+  token      String
+  expires    DateTime
+
+  @@id([identifier, token])
+}
+
+// ---------- PlayRoom tables ----------
+
+model Game {
+  id         String  @id @default(cuid())
+  slug       String  @unique // "jigsaw"
+  name       String
+  thumbnail  String
+  minPlayers Int     @default(1)
+  maxPlayers Int     @default(8)
+  enabled    Boolean @default(true)
+  rooms      Room[]
+}
+
+model Room {
+  id         String       @id @default(cuid())
+  code       String       @unique // "K7QX4M"
+  gameId     String
+  game       Game         @relation(fields: [gameId], references: [id])
+  hostId     String
+  host       User         @relation("host", fields: [hostId], references: [id])
+  status     RoomStatus   @default(LOBBY)
+  // game-specific: pieceCount, knobStyle, image ...
+  // image = { source: "poster", slug } (from lib/posters.ts)
+  //      or { source: "upload", url, publicId } (temporary, Cloudinary)
+  // an upload's url and publicId are set to null once the file is deleted
+  settings   Json
+  createdAt  DateTime     @default(now())
+  finishedAt DateTime?
+  players    RoomPlayer[]
+}
+
+enum RoomStatus {
+  LOBBY
+  PLAYING
+  FINISHED
+}
+
+model RoomPlayer {
+  id       String   @id @default(cuid())
+  roomId   String
+  room     Room     @relation(fields: [roomId], references: [id])
+  userId   String
+  user     User     @relation(fields: [userId], references: [id])
+  score    Int      @default(0)
+  placed   Int      @default(0) // pieces placed correctly
+  joinedAt DateTime @default(now())
+
+  @@unique([roomId, userId])
+}
+
+// No PuzzleImage table: posters are files in apps/web/public/posters/,
+// listed in apps/web/lib/posters.ts.
