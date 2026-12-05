@@ -1,0 +1,38 @@
+# Render Blueprint for the PlayRoom game server (Socket.IO). See DEPLOY.md.
+# Secrets have no values here: Render asks for them when the Blueprint is created.
+services:
+  - type: web
+    name: playroom-game-server
+    runtime: node
+    plan: free
+    # Commands run from the repo root, so pnpm sees the workspace, the lockfile and
+    # packages/* (db, shared), which the server bundles in.
+    buildCommand: corepack enable && pnpm install --frozen-lockfile && pnpm turbo run build --filter=@playroom/game-server
+    startCommand: cd apps/game-server && node dist/index.js
+    healthCheckPath: /health
+    # Only redeploy when the server or the packages it uses change.
+    buildFilter:
+      paths:
+        - apps/game-server/**
+        - packages/db/**
+        - packages/shared/**
+        - package.json
+        - pnpm-lock.yaml
+        - pnpm-workspace.yaml
+        - turbo.json
+        - render.yaml
+    envVars:
+      # Build settings (not secrets).
+      - key: NODE_VERSION
+        value: "22"
+      # Render's own install step would use its built-in pnpm; corepack in the
+      # build command uses the pnpm version pinned in package.json instead.
+      - key: SKIP_INSTALL_DEPS
+        value: "true"
+      # Secrets and per-deploy values: set in the dashboard (see DEPLOY.md).
+      - key: GAME_SERVER_SECRET
+        sync: false
+      - key: DATABASE_URL
+        sync: false
+      - key: CLIENT_ORIGIN
+        sync: false

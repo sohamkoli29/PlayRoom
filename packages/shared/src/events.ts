@@ -14,6 +14,12 @@ export const PlatformEvents = {
   Reaction: "reaction",
   PlayerLeft: "player:left",
   GameOver: "game:over",
+  // Not in the doc's table (Milestone 6): the host's "Play again" on the results
+  // screen sends everyone back to the lobby.
+  GameAgain: "game:again",
+  // Not in the doc's table (Milestone 6): a game view that just mounted asks the
+  // running game to resend its full state, so it never misses the first update.
+  GameSync: "game:sync",
 } as const;
 
 export const JigsawEvents = {

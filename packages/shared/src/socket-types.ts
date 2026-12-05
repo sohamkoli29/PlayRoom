@@ -25,6 +25,8 @@ export interface ClientToServerEvents {
   [E.PlayerReady]: (payload: PlayerReadyPayload, ack: Ack) => void;
   [E.RoomSettings]: (payload: RoomSettingsPayload, ack: Ack) => void;
   [E.GameStart]: (ack: Ack) => void;
+  [E.GameAgain]: (ack: Ack) => void;
+  [E.GameSync]: (ack: Ack) => void;
   [E.ChatMessage]: (payload: ChatSendPayload, ack: Ack) => void;
   [E.Reaction]: (payload: ReactionSendPayload, ack: Ack) => void;
 }

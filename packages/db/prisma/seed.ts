@@ -14,6 +14,17 @@ const games = [
     enabled: true,
   },
   {
+    // Milestone 6 platform test game; the catalogue shows it with a "Test" badge.
+    slug: "click-race",
+    name: "Click Race (test)",
+    description:
+      "A 30-second tapping race to test rooms, video and scoring with friends. Every tap is a point, up to 15 a second.",
+    thumbnail: "/games/click-race.svg",
+    minPlayers: 1,
+    maxPlayers: 8,
+    enabled: true,
+  },
+  {
     slug: "draw-guess",
     name: "Draw & Guess",
     description: "Take turns sketching a secret word while everyone else races to guess it.",

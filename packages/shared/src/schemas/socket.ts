@@ -77,6 +77,11 @@ export const roomStateSchema = z.object({
   hostId: z.string(),
   players: z.array(roomPlayerStateSchema),
   settings: z.record(z.string(), z.unknown()),
+  /**
+   * Last game's results while the results screen is up (status is back to LOBBY),
+   * else null. The host's "Play again" (game:again) clears it.
+   */
+  results: z.lazy(() => gameOverSchema).nullable(),
 });
 export type RoomState = z.infer<typeof roomStateSchema>;
 
@@ -100,8 +105,23 @@ export type Reaction = z.infer<typeof reactionSchema>;
 export const playerLeftSchema = z.object({ userId: z.string() });
 export type PlayerLeftPayload = z.infer<typeof playerLeftSchema>;
 
+/**
+ * game:over. Each score also carries the player's name and avatar, so the results
+ * screen can show players who left mid-game (they're no longer in room:state).
+ */
+export const finalScoreSchema = z.object({
+  userId: z.string(),
+  name: z.string(),
+  image: z.string().nullable(),
+  score: z.number().int(),
+  placed: z.number().int(),
+  /** Reward added to the player's totalPoints for this game (see creditsFor). */
+  credits: z.number().int().nonnegative(),
+});
+export type FinalScoreEntry = z.infer<typeof finalScoreSchema>;
+
 export const gameOverSchema = z.object({
-  scores: z.array(z.object({ userId: z.string(), score: z.number().int(), placed: z.number().int() })),
+  scores: z.array(finalScoreSchema),
   durationSec: z.number().int().nonnegative(),
 });
 export type GameOverPayload = z.infer<typeof gameOverSchema>;

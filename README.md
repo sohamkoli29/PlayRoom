@@ -18,7 +18,7 @@ pnpm workspaces + Turborepo. Workspace packages ship TypeScript source that the 
 
 ## Prerequisites
 
-- Node.js 20.19+ (22 LTS recommended)
+- Node.js 22 (pinned in `.nvmrc` and `engines`)
 - pnpm via corepack: `corepack enable`
 - A Neon Postgres project (free tier)
 
@@ -68,7 +68,7 @@ PlayRoom signs users in with Google through Auth.js v5. Sessions are signed JWT 
 3. **APIs & Services → Credentials → Create credentials → OAuth client ID**, type **Web application**:
    - Authorised JavaScript origins: `http://localhost:3000`
    - Authorised redirect URIs: `http://localhost:3000/api/auth/callback/google`
-   - When you deploy (Milestone 6), add the Vercel domain to both lists as well, e.g. `https://your-app.vercel.app` and `https://your-app.vercel.app/api/auth/callback/google`.
+   - When you deploy (see DEPLOY.md), add the Vercel domain to both lists as well, e.g. `https://your-app.vercel.app` and `https://your-app.vercel.app/api/auth/callback/google`.
 4. Copy the **Client ID** into `AUTH_GOOGLE_ID` and the **Client secret** into `AUTH_GOOGLE_SECRET` in `apps/web/.env.local`.
 5. Generate `AUTH_SECRET` from `apps/web` (it writes the value into `.env.local`; remove any leftover placeholder `AUTH_SECRET` line):
 
@@ -82,7 +82,7 @@ Every page except `/` and `/login` requires sign-in (enforced in `apps/web/proxy
 
 ## Game server (live rooms)
 
-`apps/game-server` is a long-running Node process (Vercel can't hold WebSockets). It owns everything live in a room: who is online, ready flags, host settings, chat and reactions. Neon is read when a room is first opened and written only when a player leaves, the host changes, the game starts or an empty room closes, never per move.
+`apps/game-server` is a long-running Node process (Vercel can't hold WebSockets). It owns everything live in a room: who is online, ready flags, host settings, chat, reactions and the running game. Neon is read when a room is first opened and written only when a player leaves, the host changes, the game starts, the game ends or an empty room closes, never per move.
 
 How a browser connects:
 
@@ -94,14 +94,18 @@ Room rules (`src/rooms/RoomManager.ts`):
 
 - A player can have several tabs open; they're online while any tab is connected.
 - Closing every tab marks the player offline. Coming back within 60 seconds keeps the seat; after that the seat is freed as if they had left.
-- Leaving (`room:leave` or the timeout) deletes the seat and hands host to the earliest-joined remaining player.
+- Leaving (`room:leave` or the timeout) deletes the seat and hands host to the earliest-joined remaining player. During a game the seat row is kept until game over, so the leaver's score is still saved; then it's freed.
 - An empty room is marked `FINISHED` after 10 minutes unless someone rejoins.
 - Only the host changes settings (lobby only) and starts the game. Every other online player must be ready; a host alone can start.
 - Chat: 1–300 characters, at most 5 messages per 5 seconds per player. Reactions use a fixed emoji set.
 
 Every socket payload is checked with the Zod schemas in `packages/shared` (`schemas/socket.ts`), and both apps share the typed event maps in `socket-types.ts`.
 
-Production start command (Render): `pnpm --filter @playroom/game-server start`, which runs the TypeScript source with `tsx` (the workspace packages ship TypeScript, so there is no separate JS build). Set `/health` as the health check.
+Games plug in through the `GameModule` interface (`src/games/GameModule.ts`) and the slug → module map in `src/games/registry.ts`. `RoomManager` creates a module on `game:start`, routes every non-platform event to it, and on game over emits `game:over`, writes the scores (`RoomPlayer.score`, `User.totalPoints`) and puts the room back in `LOBBY` in one transaction. The results screen stays up until the host presses **Play again** (`game:again`). On the web side each game's view is listed in `apps/web/games/registry.ts` and loaded on demand.
+
+Click Race (`click-race`, Milestone 6) is the platform test game: a 30-second round, +1 per tap, at most 15 counted taps per second per player, scores broadcast at most 10 times a second.
+
+Production build: `pnpm build` bundles the server and the workspace packages into `apps/game-server/dist/index.js` with tsup; start it with `node dist/index.js` from `apps/game-server`. Deployment steps are in [DEPLOY.md](DEPLOY.md).
 
 ## LiveKit setup (video and audio)
 
@@ -110,7 +114,7 @@ Video and audio run on LiveKit Cloud's free **Build** plan. PlayRoom never relay
 1. Sign in at [cloud.livekit.io](https://cloud.livekit.io) and create a project (for example "playroom").
 2. **Settings → API keys**: create a key. Copy the **API key** into `LIVEKIT_API_KEY` and the **API secret** into `LIVEKIT_API_SECRET` in `apps/web/.env.local`.
 3. Copy the project's **WebSocket URL** (starts with `wss://`) into `NEXT_PUBLIC_LIVEKIT_URL` in the same file.
-4. Restart `pnpm dev`. When you deploy (Milestone 6), add the same three variables to Vercel. The game server needs none of them.
+4. Restart `pnpm dev`. When you deploy (see DEPLOY.md), add the same three variables to Vercel. The game server needs none of them.
 
 How the call works:
 
@@ -127,13 +131,17 @@ How the call works:
 | Script | What it does |
 | --- | --- |
 | `pnpm dev` | Web (:3000) and game server (:4000) in watch mode |
-| `pnpm build` | Production build of the web app; type-checks the game server |
+| `pnpm build` | Production builds: web (`.next`) and game server (`apps/game-server/dist`) |
 | `pnpm typecheck` | `tsc --noEmit` across the workspace |
 | `pnpm lint` | ESLint across the workspace |
-| `pnpm db:generate` | Regenerate the Prisma client (runs automatically before dev/build/typecheck) |
+| `pnpm db:generate` | Regenerate the Prisma client (also runs after `pnpm install` and before dev/build/typecheck) |
 | `pnpm db:push` | Sync `packages/db/prisma/schema.prisma` to Neon |
 | `pnpm db:seed` | Insert the default games (idempotent) |
 | `pnpm db:studio` | Open Prisma Studio |
+
+## Deploying
+
+See [DEPLOY.md](DEPLOY.md): Vercel for `apps/web`, Render (`render.yaml`) for the game server.
 
 ## Environment variables
 
