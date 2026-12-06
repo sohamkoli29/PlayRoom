@@ -68,20 +68,40 @@ export function ChatPanel({ youId, disabled, onSend }: Props) {
             No messages yet. Say hi!
           </p>
         ) : (
-          <ul className="flex flex-col gap-2">
-            {messages.map((message) => (
-              <li key={message.id} className="text-sm break-words">
-                <span
-                  className={cn("font-semibold", message.userId === youId && "text-primary")}
+          <ul className="flex flex-col gap-1">
+            {messages.map((message, index) => {
+              const mine = message.userId === youId;
+              // Like a messaging app: a name only where a new sender starts a run.
+              const firstOfRun = index === 0 || messages[index - 1]!.userId !== message.userId;
+              return (
+                <li
+                  key={message.id}
+                  className={cn("flex flex-col text-sm", mine ? "items-end" : "items-start", firstOfRun && index > 0 && "mt-2")}
                 >
-                  {message.userId === youId ? "You" : message.name}
-                </span>
-                <span className="ml-2 text-xs text-muted-foreground">
-                  {timeFormat.format(message.at)}
-                </span>
-                <p className="whitespace-pre-wrap">{message.text}</p>
-              </li>
-            ))}
+                  {firstOfRun && !mine && (
+                    <span className="mb-0.5 px-1 text-xs font-semibold text-muted-foreground">{message.name}</span>
+                  )}
+                  {mine && <span className="sr-only">You:</span>}
+                  <div
+                    className={cn(
+                      "max-w-[85%] rounded-2xl px-3 py-1.5 break-words",
+                      mine ? "rounded-br-md bg-primary text-primary-foreground" : "rounded-bl-md bg-muted text-foreground",
+                    )}
+                  >
+                    <p className="whitespace-pre-wrap">{message.text}</p>
+                    <time
+                      dateTime={new Date(message.at).toISOString()}
+                      className={cn(
+                        "mt-0.5 block text-right text-[10px]",
+                        mine ? "text-primary-foreground/70" : "text-muted-foreground",
+                      )}
+                    >
+                      {timeFormat.format(message.at)}
+                    </time>
+                  </div>
+                </li>
+              );
+            })}
           </ul>
         )}
       </div>

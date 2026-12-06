@@ -53,6 +53,7 @@
   - **round:** a near-circular head on a narrow neck
   - **square:** straight edges, no knobs
   - **mixed:** a seeded pick per edge among classic, peanut and round
+  - **peanut weave** (added after your review, from your photo): no knobs. Pieces are two cells long and sit in 2 × 2 blocks that alternate a pair laid across with a pair laid down (a basket weave). Every cut is one smooth hump per cell, and the humps alternate along each line, so the cut lines read as continuous waves and the pieces come out as peanut and vase shapes. A requested piece count of N gives about N two-cell pieces.
 - **Knobs per edge 2:** knobs sit at about 1/3 and 2/3 of each edge, both facing the same way, each at 62% size.
 - **Cut styles:**
   - **grid:** straight lines
@@ -65,6 +66,7 @@
   - `Board.rotate(id, "group" | "piece")` turns a single piece or a group 90° clockwise around the group's centre.
   - A piece only places when its rotation is 0. A join needs equal rotation and the correct offset in the rotated frame.
   - Snapshots carry `r`.
+- **Two-cell pieces** (for the weave): a piece can now span two cells. Each side holds a list of cuts, snapping and group turns use each piece's own centre (`rotatedOffset`), the scatter makes room for the biggest piece, and the rotate handle sits on the turned footprint.
 - **Multiplayer:**
   - New events `piece:rotate { pieceId, around }` and `piece:rotated { pieceId, rotation, x, y, by }`.
   - The game server validates rotations: at most 8 per second, a placed piece can't turn, and a piece held by someone else can't turn. A turn while dragging turns just the dragged piece.
@@ -174,6 +176,7 @@ There is no schema change this time, so `db:push` isn't needed.
 12. **Sweep:** with `TEMP_SWEEP_INTERVAL_MS=20000` and `TEMP_MAX_AGE_MS=60000` in `apps/game-server/.env`, an upload left in a lobby is deleted after about a minute and a half (`(sweep)` in the log). Remove both lines afterwards.
 13. **Forged upload:** in the browser console of the host's room (the M8 snippet), send `s.emitWithAck("room:settings", { ...settings, image: { source: "upload", url: "https://evil.example.com/x.jpg", publicId: "playroom/temp/forged" } })`. The answer is `{ ok: false, error: "That photo doesn't exist" }`.
 14. **`/dev/jigsaw`:** try every knob, cut and knobs-per-edge combination with rotation on and off.
+15. **Peanut weave:** pick "Peanut weave" in the lobby (or `/dev/jigsaw`). The pieces are long wavy peanuts, half laid across and half down. Turn on rotation and join a piece laid across to one laid down at each of the four turns.
 
 ## 5. Suggested commit message
 
@@ -202,18 +205,21 @@ feat(jigsaw): add poster picker, temporary Cloudinary uploads, knob and cut styl
 10. **Knobs on 2-per-edge, random-cut or sharp-cornered edges are smaller** than on a plain grid. They're limited so pieces never overlap themselves. This was checked by the self-intersection and area tests for all 30 combinations.
 11. **Upload tile wording:** the tile says "Upload photo" (its accessible name is "Upload from gallery") and the note "Uploaded photos are deleted when the game ends" sits under the grid. The full wording didn't fit a thumbnail-sized tile.
 12. **`packages/jigsaw-core/src/edges/classic.ts` is kept** even though `knobs.ts` now holds the shared helpers. Files can't be deleted in the Windows folder from here.
-13. **Pre-existing, not M10:** opening a brand-new room logs a React hydration warning (#418) from the video-call pre-join panel (`LobbyCall` → `PreJoin`). It also happens for Click Race rooms, and M10 didn't touch that code. It's harmless (React re-renders the panel) but worth a look in a later milestone.
+13. **Peanut weave is a knob style, and its pieces are two cells.** The brief lists five knob styles; this sixth one came from your review photo. `Piece.edges` is now a list per side (one entry for normal pieces), which is a type change inside `packages/jigsaw-core`. The engine and both apps were updated together. With the weave, "knobs per edge 2" gives two humps per cell instead of one, and the piece count is rounded to whole 2 × 2 blocks (for example, 100 requested gives 96).
+14. **Chat bubbles (asked for during review, not in the M10 brief):** room chat now looks like a messaging app. Your messages are on the right in dark bubbles, and everyone else's are on the left in grey bubbles, with the sender's name shown once per run of messages. Only `components/room/chat-panel.tsx` changed.
+15. **Pre-existing, not M10:** opening a brand-new room logs a React hydration warning (#418) from the video-call pre-join panel (`LobbyCall` → `PreJoin`). It also happens for Click Race rooms, and M10 didn't touch that code. It's harmless (React re-renders the panel) but worth a look in a later milestone.
 
 ## Verification
 
 **In the cloud copy (Linux, local PostgreSQL 16, production builds of both apps)**
 
-- `pnpm test` passes: **154 jigsaw-core tests and 57 game-server tests.** `pnpm typecheck`, `pnpm lint` and `pnpm build` pass.
+- `pnpm test` passes: **181 jigsaw-core tests and 57 game-server tests.** `pnpm typecheck`, `pnpm lint` and `pnpm build` pass.
 - The jigsaw-core tests cover:
   - all 30 knob × cut × knobs-per-edge combinations on 3 image sizes × 4 seeds. Each neighbour shares the identical edge, no outline self-intersects, and the piece areas sum to the image area.
   - determinism, peanut pinch, round circularity, square straightness, mixed variety, and the 1/3 and 2/3 knob positions
   - grid, wavy and random corner rules, and knobs following the curve's normal
   - start rotations, scatter clearance, turning single pieces and groups, placing only at 0, joining only at equal rotation, and snapshot/restore
+  - peanut weave: the 36-combination fit matrix includes it, and every puzzle covers the whole image. Pieces are two cells in alternating 2 × 2 blocks, no cut is made inside a piece, and the humps alternate. Mixed across/down neighbours join exactly at all four turns (checked by mapping a point on the shared cut through both pieces), a joined pair stays fitted through four group turns, and a weave piece places only upright.
 
   A scratch run over 16 extra seeds found no failures.
 - The game-server tests cover:
@@ -222,7 +228,7 @@ feat(jigsaw): add poster picker, temporary Cloudinary uploads, knob and cut styl
   - the sweep deletes only files older than the max age
   - the room flow: upload, swap deletes the old photo, game over deletes it and clears settings, Play again resets to City with the notice, room close deletes, a restart deletes leftovers, and an upload is refused at room create
   - rotation: rate limit, placed or held pieces refused, and broadcasts
-- **Two-player browser test** (puppeteer, two signed-in users, real game server): **23/23 checks pass.**
+- **Two-player browser test** (puppeteer, two signed-in users, real game server): **23/23 checks pass**, and **22/22** with peanut weave plus rotation (the weave run skips the two-knob setting).
   - The picker syncs live, and non-hosts can't pick or upload.
   - Previews and the cut overlay render.
   - The sign route refuses non-hosts, a forged upload is refused, and an upload at room create is refused.
