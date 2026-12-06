@@ -60,9 +60,15 @@ export async function markPlaying(roomId: string, settings: Record<string, unkno
   });
 }
 
-/** Back to the lobby without results: the game server restarted mid-game. */
-export async function markLobby(roomId: string) {
-  await prisma.room.updateMany({ where: { id: roomId, status: "PLAYING" }, data: { status: "LOBBY" } });
+/**
+ * Back to the lobby without results: the game server restarted mid-game.
+ * `settings` (when given) drops the lost game's deleted photo.
+ */
+export async function markLobby(roomId: string, settings?: Record<string, unknown>) {
+  await prisma.room.updateMany({
+    where: { id: roomId, status: "PLAYING" },
+    data: { status: "LOBBY", ...(settings ? { settings: settings as Prisma.InputJsonObject } : {}) },
+  });
 }
 
 /** Host handover on its own: a player who leaves mid-game keeps their seat row until game over. */
@@ -79,15 +85,16 @@ export type ScoreRow = { userId: string; score: number; placed: number; bestStre
  * - RoomPlayer gets this game's score, placed, bestStreak and badges,
  * - User.totalPoints += score,
  * - seats of players who left mid-game are freed and the room goes back to LOBBY
- *   for "Play again".
+ *   for "Play again" (with `settings`, when given: an uploaded photo's url and
+ *   publicId are cleared once the file is deleted).
  * Returns false if this game was already saved.
  */
 export async function saveGameResults(
-  game: { gameId: string; roomId: string; completed: boolean },
+  game: { gameId: string; roomId: string; completed: boolean; settings?: Record<string, unknown> },
   scores: ScoreRow[],
   leftUserIds: string[],
 ): Promise<boolean> {
-  const { gameId, roomId, completed } = game;
+  const { gameId, roomId, completed, settings } = game;
   return prisma.$transaction(async (tx) => {
     const saved = await tx.gameResult.findFirst({ where: { gameId }, select: { id: true } });
     if (saved) return false;
@@ -119,20 +126,27 @@ export async function saveGameResults(
     if (leftUserIds.length > 0) {
       await tx.roomPlayer.deleteMany({ where: { roomId, userId: { in: leftUserIds } } });
     }
-    await tx.room.update({ where: { id: roomId }, data: { status: "LOBBY" } });
+    await tx.room.update({
+      where: { id: roomId },
+      data: { status: "LOBBY", ...(settings ? { settings: settings as Prisma.InputJsonObject } : {}) },
+    });
     return true;
   });
 }
 
-/** Room closed after being empty; seats of mid-game leavers are freed too. */
-export async function markFinished(roomId: string, leftUserIds: string[] = []) {
+/** Room closed after being empty; seats of mid-game leavers are freed too, and a deleted photo is forgotten. */
+export async function markFinished(roomId: string, leftUserIds: string[] = [], settings?: Record<string, unknown>) {
   await prisma.$transaction([
     ...(leftUserIds.length > 0
       ? [prisma.roomPlayer.deleteMany({ where: { roomId, userId: { in: leftUserIds } } })]
       : []),
     prisma.room.update({
       where: { id: roomId },
-      data: { status: "FINISHED", finishedAt: new Date() },
+      data: {
+        status: "FINISHED",
+        finishedAt: new Date(),
+        ...(settings ? { settings: settings as Prisma.InputJsonObject } : {}),
+      },
     }),
   ]);
 }

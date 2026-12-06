@@ -33,6 +33,10 @@ function setup(settings: Record<string, unknown> = { pieceCount: 12 }) {
     imageWidth: init.imageWidth,
     imageHeight: init.imageHeight,
     pieceCount: init.pieceCount,
+    knobStyle: init.knobStyle,
+    knobsPerEdge: init.knobsPerEdge,
+    cutStyle: init.cutStyle,
+    rotation: init.rotation,
   });
   const of = (event: string) => sent.filter((s) => s.event === event);
   return { game, ctx, sent, players, init, puzzle, of, ended: () => ended };
@@ -42,11 +46,11 @@ beforeEach(() => vi.useFakeTimers());
 afterEach(() => vi.useRealTimers());
 
 describe("JigsawGame", () => {
-  it("refuses settings Milestone 8 can't play", () => {
+  it("accepts every Milestone 10 setting, but not a deleted upload or a bad piece count", () => {
     const game = new JigsawGame();
     expect(game.validateSettings({ pieceCount: 100 })).toBeNull();
-    expect(game.validateSettings({ knobStyle: "peanut" })).toMatch(/Milestone 10/);
-    expect(game.validateSettings({ rotation: true })).toMatch(/Milestone 10/);
+    expect(game.validateSettings({ knobStyle: "peanut", knobsPerEdge: 2, cutStyle: "random", rotation: true })).toBeNull();
+    expect(game.validateSettings({ image: { source: "upload", url: null, publicId: null } })).toMatch(/new photo or poster/);
     expect(game.validateSettings({ pieceCount: 7 })).toMatch(/piece count/i);
   });
 
@@ -258,5 +262,78 @@ describe("JigsawGame", () => {
     game.onEvent(ctx, "a", E.PieceSnapped, { groupId: 0, pieceIds: [0, 1], x: 0, y: 0, by: "a", points: 999 });
     expect(sent.length).toBe(before);
     expect(game.getState().seats.every((s) => s.score === 0)).toBe(true);
+  });
+
+  it("cuts an uploaded photo at 4:3 / 3:4 through Cloudinary's c_fill, and keeps it off the end screen", () => {
+    const url = "https://res.cloudinary.com/demo/image/upload/v1/playroom/temp/abcdef_x.jpg";
+    const { init, game, ctx, ended } = setup({
+      pieceCount: 12,
+      image: { source: "upload", url, publicId: "playroom/temp/abcdef_x", width: 3024, height: 4032 },
+    });
+    expect(init.imageWidth).toBe(1200);
+    expect(init.imageHeight).toBe(1600);
+    expect(init.imageUrl).toBe(
+      "https://res.cloudinary.com/demo/image/upload/c_fill,w_1200,h_1600,q_auto,f_auto/v1/playroom/temp/abcdef_x.jpg",
+    );
+    vi.useFakeTimers();
+    // Time-up isn't set, so end it by finishing every piece.
+    for (const p of game.getState().pieces) {
+      const truth = generatePuzzle({ seed: init.seed, imageWidth: 1200, imageHeight: 1600, pieceCount: 12 }).pieces[p.id]!;
+      game.onEvent(ctx, "a", E.PieceGrab, { pieceId: p.id });
+      game.onEvent(ctx, "a", E.PieceDrop, { pieceId: p.id, x: truth.x, y: truth.y });
+    }
+    expect(ended()?.extra?.jigsaw?.imageUrl).toBe("");
+  });
+
+  describe("rotation", () => {
+    const rotSetup = () => setup({ pieceCount: 12, rotation: true });
+
+    it("starts pieces at seeded turns and sends them in jigsaw:init", () => {
+      const { init, puzzle } = rotSetup();
+      expect(init.rotation).toBe(true);
+      expect(init.pieces.map((p) => p.r)).toEqual(puzzle.pieces.map((p) => p.startRotation));
+    });
+
+    it("turns a free or own group, broadcasts the new turn and position, and refuses others' groups", () => {
+      const { game, ctx, of } = rotSetup();
+      const before = game.getState().pieces[3]!.r;
+      game.onEvent(ctx, "a", E.PieceRotate, { pieceId: 3 });
+      const rotated = of(E.PieceRotated);
+      expect(rotated).toHaveLength(1);
+      expect(rotated[0]!.payload).toMatchObject({ pieceId: 3, rotation: (before + 1) % 4, by: "a" });
+      expect(game.getState().pieces[3]!.r).toBe((before + 1) % 4);
+
+      game.onEvent(ctx, "b", E.PieceGrab, { pieceId: 3 });
+      game.onEvent(ctx, "a", E.PieceRotate, { pieceId: 3 });
+      expect(of(E.PieceRotated)).toHaveLength(1);
+      expect(of(E.GrabDenied).at(-1)).toMatchObject({ to: "a", payload: { pieceId: 3, heldBy: "b" } });
+      game.onEvent(ctx, "b", E.PieceRotate, { pieceId: 3, around: "piece" });
+      expect(of(E.PieceRotated)).toHaveLength(2);
+    });
+
+    it("places a piece only once it is turned back to 0", () => {
+      const { game, ctx, puzzle, of } = rotSetup();
+      const id = puzzle.pieces.findIndex((p) => p.startRotation !== 0);
+      const truth = puzzle.pieces[id]!;
+      game.onEvent(ctx, "a", E.PieceGrab, { pieceId: id });
+      game.onEvent(ctx, "a", E.PieceDrop, { pieceId: id, x: truth.x, y: truth.y });
+      expect(of(E.PiecePlaced)).toHaveLength(0);
+      while (game.getState().pieces[id]!.r !== 0) {
+        vi.advanceTimersByTime(1000);
+        game.onEvent(ctx, "a", E.PieceRotate, { pieceId: id });
+      }
+      game.onEvent(ctx, "a", E.PieceGrab, { pieceId: id });
+      game.onEvent(ctx, "a", E.PieceDrop, { pieceId: id, x: truth.x + 3, y: truth.y });
+      expect(of(E.PiecePlaced).map((s) => (s.payload as { pieceId: number }).pieceId)).toEqual([id]);
+    });
+
+    it("ignores turns with rotation off, and rate-limits them", () => {
+      const off = setup({ pieceCount: 12 });
+      off.game.onEvent(off.ctx, "a", E.PieceRotate, { pieceId: 3 });
+      expect(off.of(E.PieceRotated)).toHaveLength(0);
+      const on = rotSetup();
+      for (let i = 0; i < 20; i++) on.game.onEvent(on.ctx, "a", E.PieceRotate, { pieceId: 3 });
+      expect(on.of(E.PieceRotated)).toHaveLength(8);
+    });
   });
 });

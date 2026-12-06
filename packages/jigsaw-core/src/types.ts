@@ -5,6 +5,8 @@ export type CutStyle = JigsawSettings["cutStyle"];
 export type KnobsPerEdge = JigsawSettings["knobsPerEdge"];
 
 export type Point = { x: number; y: number };
+/** Quarter turns clockwise (on screen, where y points down): 0, 90°, 180°, 270°. */
+export type Rotation = 0 | 1 | 2 | 3;
 export type Rect = { x: number; y: number; width: number; height: number };
 
 /** One cubic Bézier segment; its start is the previous segment's end. */
@@ -24,6 +26,8 @@ export type SharedEdge = {
    * the piece above / left and a blank on the piece below / right. −1: the reverse.
    */
   direction: 1 | -1;
+  /** The knob shape drawn on this edge (for "mixed", the seeded pick). */
+  shape: "classic" | "peanut" | "round" | "square" | "weave";
   segments: CubicSegment[];
 };
 
@@ -50,16 +54,26 @@ export type Piece = {
   row: number;
   col: number;
   type: PieceType;
-  /** Correct position: the top-left of its cell, in board units. */
+  /**
+   * Correct position: the top-left of its grid cell, in board units. With random
+   * cuts the outline's corners are jittered, but this origin (and the cell size)
+   * stays on the straight grid, so positions and snapping work the same way.
+   */
   x: number;
   y: number;
   width: number;
   height: number;
-  edges: Record<Side, PieceEdge>;
+  /**
+   * Each side's edges in clockwise order. One per side for a one-cell piece;
+   * a two-cell weave piece has two along each long side.
+   */
+  edges: Record<Side, PieceEdge[]>;
   /** Bounding box including knob overhang, relative to (x, y). */
   bounds: Rect;
   /** Seeded start position, outside the board frame. */
   start: Point;
+  /** Seeded start rotation (always 0 unless the puzzle has rotation on). Turns happen around the cell's centre. */
+  startRotation: Rotation;
 };
 
 export type PuzzleOptions = {
@@ -70,6 +84,8 @@ export type PuzzleOptions = {
   knobStyle?: KnobStyle;
   knobsPerEdge?: KnobsPerEdge;
   cutStyle?: CutStyle;
+  /** Pieces start at a seeded 0/90/180/270° and must be turned back to 0 to place. */
+  rotation?: boolean;
 };
 
 export type Puzzle = {
@@ -84,6 +100,7 @@ export type Puzzle = {
   knobStyle: KnobStyle;
   knobsPerEdge: KnobsPerEdge;
   cutStyle: CutStyle;
+  rotation: boolean;
   pieces: Piece[];
   edges: SharedEdge[];
   /** Everything: the target area plus every scattered piece. Use it to fit the view. */

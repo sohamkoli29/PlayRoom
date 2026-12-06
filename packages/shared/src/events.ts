@@ -40,6 +40,11 @@ export const JigsawEvents = {
   Held: "piece:held",
   /** server → room: seat colours and placed counts changed (someone joined mid-game). */
   Seats: "jigsaw:seats",
+  // Not in the doc's table (Milestone 10, rotation on):
+  /** client → server: turn a group a quarter turn. */
+  PieceRotate: "piece:rotate",
+  /** server → room: a group turned. */
+  PieceRotated: "piece:rotated",
 } as const;
 
 /** Jigsaw events a client may send; every other jigsaw event is server-only. */
@@ -47,6 +52,7 @@ export const JIGSAW_CLIENT_EVENTS = [
   JigsawEvents.PieceGrab,
   JigsawEvents.PieceMove,
   JigsawEvents.PieceDrop,
+  JigsawEvents.PieceRotate,
 ] as const;
 
 export type PlatformEventName = (typeof PlatformEvents)[keyof typeof PlatformEvents];

@@ -14,7 +14,9 @@ export {
   type Join,
   type Positions,
 } from "./snap.ts";
-export { Board, type BoardPiece, type DropOutcome } from "./board.ts";
-export { EDGE_SHAPES, SUPPORTED_KNOB_STYLES, getEdgeShape } from "./edges/registry.ts";
-export type { EdgeShape, EdgeShapeInput } from "./edges/types.ts";
+export { Board, type BoardPiece, type DropOutcome, type RotatePivot } from "./board.ts";
+export { ROTATIONS, rotateVector, rotatedBounds, rotatedOffset, rotationDegrees, toRotation } from "./rotation.ts";
+export { SUPPORTED_KNOB_STYLES, drawEdgeLocal, knobSlots } from "./edges/registry.ts";
+export { CORNER_JITTER } from "./cuts.ts";
+export { samplePieceSvg, puzzleOutlineSvg, type SvgShape } from "./preview.ts";
 export { NotYetSupportedError } from "./errors.ts";

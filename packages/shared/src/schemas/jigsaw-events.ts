@@ -11,6 +11,8 @@ export const JIGSAW_MOVES_PER_SEC = 20;
 export const JIGSAW_MOVE_TICK_MS = 50;
 /** A grabbed group is released after this long with no moves. */
 export const JIGSAW_LOCK_IDLE_MS = 10_000;
+/** piece:rotate messages the server accepts per player per second. */
+export const JIGSAW_ROTATES_PER_SEC = 8;
 /** Seat colours, one per player in a room of up to 8. */
 export const SEAT_COLOURS = [
   "#ef4444", // red
@@ -53,6 +55,17 @@ export type PieceMovePayload = z.infer<typeof pieceMoveSchema>;
 export const pieceDropSchema = z.object({ pieceId, x: coord, y: coord });
 export type PieceDropPayload = z.infer<typeof pieceDropSchema>;
 
+/** Quarter turns clockwise: 0, 90°, 180°, 270°. */
+export const rotationSchema = z.union([z.literal(0), z.literal(1), z.literal(2), z.literal(3)]);
+
+/**
+ * Not in the doc (Milestone 10, rotation on): turn the piece's group a quarter
+ * turn clockwise, around the group's centre, or around this piece while it is
+ * being dragged (so it stays under the finger). Allowed if nobody else holds it.
+ */
+export const pieceRotateSchema = z.object({ pieceId, around: z.enum(["group", "piece"]).default("group") });
+export type PieceRotatePayload = z.input<typeof pieceRotateSchema>;
+
 // ---------- server → client ----------
 
 /** A piece (and the group it belongs to) moved; `pieceId` is at (x, y). */
@@ -85,6 +98,19 @@ export const piecePlacedSchema = z.object({
   multiplier: z.number().positive().default(1),
 });
 export type PiecePlacedPayload = z.infer<typeof piecePlacedSchema>;
+
+/**
+ * Not in the doc (Milestone 10): a group turned. Its pieces now have `rotation`,
+ * `pieceId` is at (x, y), and every other member sits at its turned offset.
+ */
+export const pieceRotatedSchema = z.object({
+  pieceId,
+  rotation: rotationSchema,
+  x: z.number(),
+  y: z.number(),
+  by: z.string(),
+});
+export type PieceRotatedPayload = z.infer<typeof pieceRotatedSchema>;
 
 /** Not in the doc: the server's answer to a piece:grab it refused. */
 export const pieceGrabDeniedSchema = z.object({
@@ -135,6 +161,8 @@ export const jigsawPieceStateSchema = z.object({
   y: z.number(),
   g: pieceId,
   placed: z.boolean(),
+  /** Quarter turns (Milestone 10); 0 when rotation is off. */
+  r: rotationSchema.default(0),
 });
 export type JigsawPieceState = z.infer<typeof jigsawPieceStateSchema>;
 
@@ -151,6 +179,8 @@ export const jigsawStateSchema = z.object({
   knobStyle: z.enum(KNOB_STYLES),
   knobsPerEdge: z.union([z.literal(1), z.literal(2)]),
   cutStyle: z.enum(CUT_STYLES),
+  /** Milestone 10: pieces start turned and must be turned back to place. */
+  rotation: z.boolean().default(false),
   imageUrl: z.string(),
   imageWidth: z.number().int().positive(),
   imageHeight: z.number().int().positive(),

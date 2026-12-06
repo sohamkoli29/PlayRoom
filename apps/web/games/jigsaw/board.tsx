@@ -5,13 +5,14 @@ import Konva from "konva";
 import { Image as KonvaImage, Layer, Rect, Stage } from "react-konva";
 import { toast } from "sonner";
 import { JIGSAW_MOVES_PER_SEC, type JigsawSeat } from "@playroom/shared";
-import type { Puzzle } from "@playroom/jigsaw-core";
+import type { Puzzle, RotatePivot } from "@playroom/jigsaw-core";
 import { useJigsawStore } from "@/store/jigsaw-store";
 import { NodeAnimator } from "./animator";
 import { BoardHud } from "./board-hud";
 import { Glow, HeldOutlines } from "./overlays";
 import { ScorePopups } from "./score-popups";
-import { PieceNode, type PieceHandlers } from "./piece-node";
+import { PieceNode, TURN_NODE, type PieceHandlers } from "./piece-node";
+import { RotateHandle } from "./rotate-handle";
 import { useHtmlImage } from "./use-html-image";
 import { fitView, zoomAt, type View } from "./viewport";
 
@@ -26,7 +27,26 @@ export type BoardNet = {
   grab: (pieceId: number) => void;
   move: (pieceId: number, x: number, y: number) => void;
   drop: (pieceId: number, x: number, y: number) => void;
+  /** Rotation on: ask the server to turn this piece's group a quarter turn. */
+  rotate: (pieceId: number, around: RotatePivot) => void;
 };
+
+/** How long a quarter turn takes on screen. */
+const TURN_SECONDS = 0.15;
+
+/** Turns a piece node's inner group to `turns` quarter turns, the short way round. */
+function turnNode(node: Konva.Group | undefined, turns: number, animate: boolean) {
+  const turn = node?.findOne<Konva.Group>(`.${TURN_NODE}`);
+  if (!turn) return;
+  const current = turn.rotation();
+  const delta = ((((turns * 90 - current) % 360) + 540) % 360) - 180;
+  if (delta === 0) return;
+  if (!animate) {
+    turn.rotation(current + delta);
+    return;
+  }
+  turn.to({ rotation: current + delta, duration: TURN_SECONDS });
+}
 
 type Props = {
   puzzle: Puzzle;
@@ -64,6 +84,13 @@ export function JigsawBoard({ puzzle, imageSrc, ghostImage, debug = false, net, 
   const overlayRef = useRef<Konva.Layer>(null);
   const nodes = useRef(new Map<number, Konva.Group>());
   const drag = useRef<DragState | null>(null);
+  /** The group the rotate handle sits on: the last piece picked up or dropped. */
+  const [selected, setSelected] = useState<number | null>(null);
+  const selectedRef = useRef<number | null>(null);
+  useLayoutEffect(() => {
+    selectedRef.current = selected;
+  }, [selected]);
+  const handleRef = useRef<Konva.Group>(null);
   const netRef = useRef(net);
   useLayoutEffect(() => {
     netRef.current = net;
@@ -72,8 +99,39 @@ export function JigsawBoard({ puzzle, imageSrc, ghostImage, debug = false, net, 
   const { image, error } = useHtmlImage(imageSrc);
 
   const animatorRef = useRef<NodeAnimator | null>(null);
+  /** Keeps the rotate handle on the selected piece's top-right corner, the same size at any zoom. */
+  const placeHandle = useCallback(() => {
+    const handle = handleRef.current;
+    const id = selectedRef.current;
+    const node = id === null ? undefined : nodes.current.get(id);
+    const piece = id === null ? undefined : puzzle.pieces[id];
+    if (!handle) return;
+    if (!node || !piece || useJigsawStore.getState().locked[piece.id]) {
+      handle.visible(false);
+      return;
+    }
+    const scale = handle.getStage()?.scaleX() ?? 1;
+    const at = node.position();
+    handle.visible(true);
+    // Top-right corner of the turned footprint (two-cell weave pieces swap width and height).
+    const odd = (useJigsawStore.getState().rotations[piece.id] ?? 0) % 2 === 1;
+    const w = odd ? piece.height : piece.width;
+    const h = odd ? piece.width : piece.height;
+    handle.position({ x: at.x + piece.width / 2 + w / 2, y: at.y + piece.height / 2 - h / 2 });
+    handle.scale({ x: 1 / scale, y: 1 / scale });
+    handle.getLayer()?.batchDraw();
+  }, [puzzle]);
+  const placeHandleRef = useRef(placeHandle);
+  useLayoutEffect(() => {
+    placeHandleRef.current = placeHandle;
+    placeHandle();
+  }, [placeHandle, selected]);
+
   useEffect(() => {
-    const animator = new NodeAnimator(nodes.current, () => overlayRef.current?.batchDraw());
+    const animator = new NodeAnimator(nodes.current, () => {
+      overlayRef.current?.batchDraw();
+      placeHandleRef.current();
+    });
     animatorRef.current = animator;
     return () => {
       animator.stop();
@@ -114,10 +172,33 @@ export function JigsawBoard({ puzzle, imageSrc, ghostImage, debug = false, net, 
             if (node && (node.x() !== p.x || node.y() !== p.y)) animatorRef.current?.to(id, p);
           });
         }
+        if (s.rotations !== prev.rotations) {
+          const d = drag.current && !drag.current.cancelled ? drag.current : null;
+          s.rotations.forEach((r, id) => {
+            if (r !== prev.rotations[id]) turnNode(nodes.current.get(id), r, true);
+          });
+          // A group turned mid-drag: lay its other pieces out around the dragged one again.
+          if (d && d.members.some((m) => s.rotations[m] !== prev.rotations[m])) {
+            const held = nodes.current.get(d.id);
+            const anchor = s.positions[d.id];
+            if (held && anchor) {
+              const start = d.starts.get(d.id) ?? held.position();
+              for (const m of d.members) {
+                const p = s.positions[m];
+                if (m === d.id || !p) continue;
+                const offset = { x: p.x - anchor.x, y: p.y - anchor.y };
+                d.starts.set(m, { x: start.x + offset.x, y: start.y + offset.y });
+                nodes.current.get(m)?.position({ x: held.x() + offset.x, y: held.y() + offset.y });
+              }
+            }
+          }
+          overlayRef.current?.batchDraw();
+        }
         if (s.locked !== prev.locked) {
           s.locked.forEach((isLocked, id) => {
             if (isLocked && !prev.locked[id]) nodes.current.get(id)?.moveToBottom();
           });
+          placeHandleRef.current();
         }
         if (s.held !== prev.held && s.board) {
           for (const [pieceId, by] of Object.entries(s.held)) {
@@ -164,6 +245,7 @@ export function JigsawBoard({ puzzle, imageSrc, ghostImage, debug = false, net, 
     if (!stage) return;
     stage.scale({ x: view.scale, y: view.scale });
     stage.position({ x: view.x, y: view.y });
+    placeHandleRef.current();
   }, []);
 
   const currentView = useCallback((): View => {
@@ -242,9 +324,12 @@ export function JigsawBoard({ puzzle, imageSrc, ghostImage, debug = false, net, 
           return;
         }
         nodes.current.set(id, node);
-        const at = useJigsawStore.getState().positions[id];
+        const state = useJigsawStore.getState();
+        const at = state.positions[id];
         if (at) node.position(at);
+        turnNode(node, state.rotations[id] ?? 0, false);
       },
+      onRotate: (id) => rotateRef.current(id),
       onDragStart: (id) => {
         const store = useJigsawStore.getState();
         const members = store.groupMembers(id);
@@ -258,6 +343,7 @@ export function JigsawBoard({ puzzle, imageSrc, ghostImage, debug = false, net, 
         }
         nodes.current.get(id)?.moveToTop();
         drag.current = { id, members, starts, cancelled: false, lastSent: 0, trailing: null };
+        setSelected(id);
 
         const n = netRef.current;
         if (!n) return;
@@ -286,6 +372,7 @@ export function JigsawBoard({ puzzle, imageSrc, ghostImage, debug = false, net, 
             if (s) nodes.current.get(m)?.position({ x: s.x + dx, y: s.y + dy });
           }
         }
+        placeHandleRef.current();
         if (!netRef.current || d.cancelled) return;
         // At most 20 moves a second, always ending on the latest position.
         const wait = MOVE_INTERVAL_MS - (performance.now() - d.lastSent);
@@ -333,6 +420,58 @@ export function JigsawBoard({ puzzle, imageSrc, ghostImage, debug = false, net, 
     };
   }, [cancelDrag]);
 
+  /**
+   * Turns a group a quarter turn (rotation on): right-click, the R key or the
+   * handle. While dragging, it turns around the dragged piece so it stays under
+   * the pointer; otherwise around the group's centre. In a room the server
+   * decides and every screen follows its piece:rotated.
+   */
+  const rotateGroup = useCallback(
+    (id: number) => {
+      if (!puzzle.rotation) return;
+      const store = useJigsawStore.getState();
+      if (store.locked[id]) return;
+      const pivot: RotatePivot = drag.current && !drag.current.cancelled && drag.current.members.includes(id) ? "piece" : "group";
+      const pieceId = pivot === "piece" ? drag.current!.id : id;
+      setSelected(pieceId);
+      const n = netRef.current;
+      if (n) {
+        const holder = Object.entries(store.held).find(
+          ([held, by]) => by !== n.youId && store.groupMembers(pieceId).includes(Number(held)),
+        );
+        if (holder) {
+          toast(`Held by ${seatName(store.seats, holder[1])}`);
+          return;
+        }
+        n.rotate(pieceId, pivot);
+        return;
+      }
+      store.rotate(pieceId, pivot);
+    },
+    [puzzle.rotation],
+  );
+  const rotateRef = useRef(rotateGroup);
+  useLayoutEffect(() => {
+    rotateRef.current = rotateGroup;
+  }, [rotateGroup]);
+
+  // R turns the piece being dragged, else the selected one.
+  useEffect(() => {
+    if (!puzzle.rotation) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "r" && e.key !== "R") return;
+      if (e.ctrlKey || e.metaKey || e.altKey) return;
+      const target = e.target as HTMLElement | null;
+      if (target && (target.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(target.tagName))) return;
+      const id = drag.current?.id ?? selectedRef.current;
+      if (id === null || id === undefined) return;
+      e.preventDefault();
+      rotateRef.current(id);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [puzzle.rotation]);
+
   const ready = loaded && image !== null;
 
   return (
@@ -355,6 +494,8 @@ export function JigsawBoard({ puzzle, imageSrc, ghostImage, debug = false, net, 
           onDragEnd={(e) => {
             if (e.target === stageRef.current) e.target.container().style.cursor = "";
           }}
+          // Right-click turns pieces; never show the browser's menu over the board.
+          onContextMenu={(e) => e.evt.preventDefault()}
         >
           {/* Board frame and ghost image: never hit, so drags there pan the view. */}
           <Layer listening={false}>
@@ -390,12 +531,27 @@ export function JigsawBoard({ puzzle, imageSrc, ghostImage, debug = false, net, 
               ))}
           </Layer>
 
+          {puzzle.rotation && ready && (
+            <Layer>
+              <RotateHandle
+                ref={handleRef}
+                onRotate={() => selectedRef.current !== null && rotateRef.current(selectedRef.current)}
+              />
+            </Layer>
+          )}
+
           <Layer ref={overlayRef} listening={false}>
             {net && ready && <HeldOutlines puzzle={puzzle} nodes={nodes} youId={net.youId} />}
             {glow && <Glow key={glow.key} puzzle={puzzle} ids={glow.ids} nodes={nodes} onDone={clearGlow} />}
             {net && ready && <ScorePopups />}
           </Layer>
         </Stage>
+      )}
+
+      {puzzle.rotation && (
+        <p className="pointer-events-none absolute bottom-2 left-2 rounded-md bg-background/80 px-2 py-1 text-xs text-muted-foreground shadow-sm">
+          Turn a piece: right-click, R, or tap ↻. Pieces only lock in the right way up.
+        </p>
       )}
 
       <BoardHud

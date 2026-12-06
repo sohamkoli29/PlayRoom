@@ -30,3 +30,5 @@ coverage/
 
 # original, full-size poster photos (public/posters/ holds the resized copies)
 apps/web/posters-originals/
+# source photos for `pnpm posters:prepare` (Milestone 10)
+apps/web/posters-src/

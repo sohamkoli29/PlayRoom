@@ -1,6 +1,5 @@
 import { describe, expect, it } from "vitest";
 import {
-  NotYetSupportedError,
   createRng,
   generatePuzzle,
   gridFor,
@@ -72,13 +71,12 @@ describe("generatePuzzle", () => {
   it("gives neighbours complementary edges (tab +1 against blank −1)", () => {
     const puzzle = make(300, 99);
     for (const piece of puzzle.pieces) {
-      const { right, bottom } = piece.edges;
       for (const [edge, opposite] of [
-        [right, "left"],
-        [bottom, "top"],
-      ] as const) {
+        ...piece.edges.right.map((e) => [e, "left"] as const),
+        ...piece.edges.bottom.map((e) => [e, "top"] as const),
+      ]) {
         if (edge.kind !== "cut") continue;
-        const other = puzzle.pieces[edge.neighbourId]!.edges[opposite];
+        const other = puzzle.pieces[edge.neighbourId]!.edges[opposite].find((e) => e.kind === "cut" && e.edge === edge.edge)!;
         expect(other.kind).toBe("cut");
         if (other.kind !== "cut") continue;
         expect(other.edge).toBe(edge.edge); // one shared definition
@@ -108,8 +106,8 @@ describe("generatePuzzle", () => {
         expect(c.y).toBeLessThanOrEqual(piece.bounds.y + piece.bounds.height + 1e-9);
       }
       // Knobs overhang the cell on cut sides only.
-      if (piece.edges.top.kind === "flat") expect(piece.bounds.y).toBeCloseTo(0);
-      if (piece.edges.left.kind === "flat") expect(piece.bounds.x).toBeCloseTo(0);
+      if (piece.edges.top[0]!.kind === "flat") expect(piece.bounds.y).toBeCloseTo(0);
+      if (piece.edges.left[0]!.kind === "flat") expect(piece.bounds.x).toBeCloseTo(0);
     }
   });
 
@@ -141,13 +139,14 @@ describe("generatePuzzle", () => {
     }
   });
 
-  it("explains settings that arrive in Milestone 10", () => {
+  it("accepts every Milestone 10 setting", () => {
     const base = { seed: 1, imageWidth: 800, imageHeight: 600, pieceCount: 12 };
     for (const knobStyle of ["peanut", "round", "square", "mixed"] as const) {
-      expect(() => generatePuzzle({ ...base, knobStyle })).toThrow(NotYetSupportedError);
-      expect(() => generatePuzzle({ ...base, knobStyle })).toThrow(/Milestone 10/);
+      expect(generatePuzzle({ ...base, knobStyle }).knobStyle).toBe(knobStyle);
     }
-    expect(() => generatePuzzle({ ...base, cutStyle: "wavy" })).toThrow(/Milestone 10/);
-    expect(() => generatePuzzle({ ...base, knobsPerEdge: 2 })).toThrow(/Milestone 10/);
+    expect(generatePuzzle({ ...base, cutStyle: "wavy" }).cutStyle).toBe("wavy");
+    expect(generatePuzzle({ ...base, cutStyle: "random" }).cutStyle).toBe("random");
+    expect(generatePuzzle({ ...base, knobsPerEdge: 2 }).knobsPerEdge).toBe(2);
+    expect(generatePuzzle({ ...base, rotation: true }).rotation).toBe(true);
   });
 });

@@ -85,6 +85,11 @@ export const roomStateSchema = z.object({
   results: z.lazy(() => gameOverSchema).nullable(),
   /** A one-off lobby message, e.g. the game server restarted mid-game (Milestone 8). */
   notice: z.string().nullable(),
+  /**
+   * A one-off message only the host acts on, e.g. "Pick a new photo or poster"
+   * after a custom puzzle (Milestone 10). Cleared by the next settings change.
+   */
+  hostNotice: z.string().nullable().default(null),
 });
 export type RoomState = z.infer<typeof roomStateSchema>;
 
@@ -140,6 +145,7 @@ export const gameOverSchema = z.object({
     .object({
       piecesPlaced: z.number().int().nonnegative(),
       piecesTotal: z.number().int().positive(),
+      /** Empty for an uploaded photo: it is deleted as the game ends. */
       imageUrl: z.string(),
     })
     .optional(),

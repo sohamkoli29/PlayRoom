@@ -7,6 +7,8 @@ import { SIDES, piecePath, tracePath, type Piece, type Side } from "@playroom/ji
 
 export type PieceHandlers = {
   register: (id: number, node: Konva.Group | null) => void;
+  /** Right-click: turn the piece's group (rotation on). */
+  onRotate?: (id: number) => void;
   onDragStart: (id: number) => void;
   onDragMove: (id: number) => void;
   onDragEnd: (id: number) => void;
@@ -23,10 +25,15 @@ type Props = {
   handlers: PieceHandlers;
 };
 
+/** Name of the inner group that turns the piece: `outer.findOne(".turn")`. */
+export const TURN_NODE = "turn";
+
 /**
  * One piece: the full image offset to its cell, clipped to the piece outline.
- * It is cached to a bitmap after its first render, so dragging 300 pieces only
- * redraws bitmaps.
+ * The outer group only moves (its position is the unturned cell's top-left);
+ * an inner group turns around the cell's centre. The inner group is cached to
+ * a bitmap after its first render, so dragging 300 pieces only redraws bitmaps,
+ * and turning one just draws its bitmap at another angle.
  */
 export const PieceNode = memo(function PieceNode({
   piece,
@@ -38,6 +45,7 @@ export const PieceNode = memo(function PieceNode({
   handlers,
 }: Props) {
   const ref = useRef<Konva.Group>(null);
+  const turnRef = useRef<Konva.Group>(null);
   const path = useMemo(() => piecePath(piece), [piece]);
   const size = Math.min(piece.width, piece.height);
 
@@ -49,7 +57,7 @@ export const PieceNode = memo(function PieceNode({
   }, [handlers, piece.id]);
 
   useLayoutEffect(() => {
-    const node = ref.current;
+    const node = turnRef.current;
     if (!node) return;
     // A clipFunc doesn't shrink the node's client rect, so give the cache the
     // piece's own box; otherwise each cache would be the size of the image.
@@ -71,33 +79,47 @@ export const PieceNode = memo(function PieceNode({
       draggable={!locked}
       listening={!locked}
       transformsEnabled="position"
-      clipFunc={(ctx) => tracePath(ctx, path)}
       onDragStart={() => handlers.onDragStart(piece.id)}
       onDragMove={() => handlers.onDragMove(piece.id)}
       onDragEnd={() => handlers.onDragEnd(piece.id)}
+      onContextMenu={(e) => {
+        e.evt.preventDefault();
+        handlers.onRotate?.(piece.id);
+      }}
       onMouseEnter={(e) => setCursor(e, "grab")}
       onMouseLeave={(e) => setCursor(e, "")}
     >
-      <KonvaImage
-        image={image}
-        x={-piece.x}
-        y={-piece.y}
-        width={boardWidth}
-        height={boardHeight}
-        perfectDrawEnabled={false}
-      />
-      <Shape
-        listening={false}
-        stroke="rgba(0, 0, 0, 0.45)"
-        strokeWidth={Math.max(1.5, size * 0.012)}
-        perfectDrawEnabled={false}
-        sceneFunc={(ctx, shape) => {
-          ctx.beginPath();
-          tracePath(ctx, path);
-          ctx.strokeShape(shape);
-        }}
-      />
-      {debug && <DebugMarks piece={piece} size={size} />}
+      {/* Turns around the cell's centre; the board sets its rotation. */}
+      <Group
+        ref={turnRef}
+        name={TURN_NODE}
+        x={piece.width / 2}
+        y={piece.height / 2}
+        offsetX={piece.width / 2}
+        offsetY={piece.height / 2}
+        clipFunc={(ctx) => tracePath(ctx, path)}
+      >
+        <KonvaImage
+          image={image}
+          x={-piece.x}
+          y={-piece.y}
+          width={boardWidth}
+          height={boardHeight}
+          perfectDrawEnabled={false}
+        />
+        <Shape
+          listening={false}
+          stroke="rgba(0, 0, 0, 0.45)"
+          strokeWidth={Math.max(1.5, size * 0.012)}
+          perfectDrawEnabled={false}
+          sceneFunc={(ctx, shape) => {
+            ctx.beginPath();
+            tracePath(ctx, path);
+            ctx.strokeShape(shape);
+          }}
+        />
+        {debug && <DebugMarks piece={piece} size={size} />}
+      </Group>
     </Group>
   );
 });
@@ -133,9 +155,10 @@ function DebugMarks({ piece, size }: { piece: Piece; size: number }) {
         listening={false}
       />
       {SIDES.map((side) => {
-        const edge = piece.edges[side];
-        const label = edge.kind === "flat" ? "▬" : edge.tab === 1 ? "+" : "−";
-        const color = edge.kind === "flat" ? "#64748b" : edge.tab === 1 ? "#16a34a" : "#dc2626";
+        const sideEdges = piece.edges[side];
+        const label = sideEdges.map((edge) => (edge.kind === "flat" ? "▬" : edge.tab === 1 ? "+" : "−")).join("");
+        const first = sideEdges[0]!;
+        const color = first.kind === "flat" ? "#64748b" : first.tab === 1 ? "#16a34a" : "#dc2626";
         const [cx, cy] = SIDE_OFFSET[side](piece.width, piece.height, size * 0.14);
         const s = font * 0.8;
         return (

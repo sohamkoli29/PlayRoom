@@ -1,5 +1,5 @@
 import { create } from "zustand";
-import { Board, type Point, type Puzzle } from "@playroom/jigsaw-core";
+import { Board, type Point, type Puzzle, type Rotation, type RotatePivot } from "@playroom/jigsaw-core";
 import type { JigsawSeat, JigsawStatePayload, ScoreUpdatePayload } from "@playroom/shared";
 
 /** What a local drop did, so the board can animate it. */
@@ -24,8 +24,10 @@ type JigsawState = {
   puzzle: Puzzle | null;
   /** The rules engine; read it, but change it only through the actions below. */
   board: Board | null;
-  /** Current top-left of each piece's cell, by piece id (board units). */
+  /** Current top-left of each piece's (unturned) cell, by piece id (board units). */
   positions: Point[];
+  /** Quarter turns of each piece (all 0 unless the puzzle has rotation on). */
+  rotations: Rotation[];
   /** Pieces locked in their final spot: no more dragging. */
   locked: boolean[];
   placed: number;
@@ -54,6 +56,10 @@ type JigsawState = {
   drop: (pieceId: number, x: number, y: number) => DropResult;
   /** Moves `pieceId`'s group so it is at (x, y) (a remote move, or our own drop). */
   moveGroup: (pieceId: number, x: number, y: number) => void;
+  /** Single player: turn `pieceId`'s group a quarter turn. Returns false if it can't turn. */
+  rotate: (pieceId: number, pivot?: RotatePivot) => boolean;
+  /** Multiplayer: piece:rotated from the server. */
+  applyRotated: (pieceId: number, rotation: Rotation, x: number, y: number) => void;
   applySnapped: (groupId: number, pieceIds: number[], x: number, y: number, by: string, points?: number) => void;
   applyPlaced: (pieceId: number, by: string, points?: number, multiplier?: number) => void;
   /** score:update from the server; the client never works out points itself. */
@@ -67,7 +73,12 @@ type JigsawState = {
 
 /** Copies the board into the store after a change, so React re-renders. */
 function fromBoard(board: Board) {
-  return { positions: board.positions(), locked: board.placedList(), placed: board.placedCount };
+  return {
+    positions: board.positions(),
+    rotations: board.rotations(),
+    locked: board.placedList(),
+    placed: board.placedCount,
+  };
 }
 
 let feedKey = 0;
@@ -94,6 +105,7 @@ export const useJigsawStore = create<JigsawState>()((set, get) => ({
   puzzle: null,
   board: null,
   positions: [],
+  rotations: [],
   locked: [],
   placed: 0,
   startedAt: null,
@@ -160,6 +172,20 @@ export const useJigsawStore = create<JigsawState>()((set, get) => ({
     const { board } = get();
     if (!board?.has(pieceId)) return;
     board.moveTo(pieceId, x, y);
+    set(fromBoard(board));
+  },
+
+  rotate: (pieceId, pivot = "group") => {
+    const { board } = get();
+    if (!board?.rotate(pieceId, pivot)) return false;
+    set(fromBoard(board));
+    return true;
+  },
+
+  applyRotated: (pieceId, rotation, x, y) => {
+    const { board } = get();
+    if (!board?.has(pieceId)) return;
+    board.applyRotation(pieceId, rotation, { x, y });
     set(fromBoard(board));
   },
 

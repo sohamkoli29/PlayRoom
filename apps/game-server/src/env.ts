@@ -9,6 +9,15 @@ const envSchema = z.object({
   // Testing knobs; leave unset for the real 60 s / 10 min rules.
   PLAYER_GRACE_MS: z.coerce.number().int().positive().default(60_000),
   EMPTY_ROOM_CLOSE_MS: z.coerce.number().int().positive().default(10 * 60_000),
+  // Cloudinary (Milestone 10): the game server checks and deletes temporary
+  // gallery photos. Leave unset to turn photo uploads off.
+  CLOUDINARY_CLOUD_NAME: z.string().trim().optional(),
+  CLOUDINARY_API_KEY: z.string().trim().optional(),
+  CLOUDINARY_API_SECRET: z.string().trim().optional(),
+  // Testing knobs for the safety-net sweep: how often it runs (default 1 hour)
+  // and how old a temporary photo must be to go (default 6 hours).
+  TEMP_SWEEP_INTERVAL_MS: z.coerce.number().int().positive().default(60 * 60_000),
+  TEMP_MAX_AGE_MS: z.coerce.number().int().positive().default(6 * 60 * 60_000),
 });
 
 function loadEnv() {

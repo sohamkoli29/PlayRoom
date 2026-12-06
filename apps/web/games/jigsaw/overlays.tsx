@@ -3,9 +3,10 @@
 import { useEffect, useMemo, useRef, type RefObject } from "react";
 import Konva from "konva";
 import { Shape } from "react-konva";
-import { piecePath, tracePath, type PathCommand, type Puzzle } from "@playroom/jigsaw-core";
+import { piecePath, tracePath, type PathCommand, type Piece, type Puzzle } from "@playroom/jigsaw-core";
 import { SEAT_COLOURS } from "@playroom/shared";
 import { useJigsawStore } from "@/store/jigsaw-store";
+import { TURN_NODE } from "./piece-node";
 
 /** The board's piece nodes, read when drawing (never during render). */
 type Nodes = RefObject<Map<number, Konva.Group>>;
@@ -14,6 +15,19 @@ type Nodes = RefObject<Map<number, Konva.Group>>;
 function drawnAt(nodes: Nodes | undefined, id: number, fallback: { x: number; y: number }) {
   const node = nodes?.current.get(id);
   return node ? node.position() : fallback;
+}
+
+/** The piece's current turn in degrees (mid-animation too), else the store's. */
+function drawnRotation(nodes: Nodes | undefined, id: number): number {
+  const turn = nodes?.current.get(id)?.findOne<Konva.Group>(`.${TURN_NODE}`);
+  return turn ? turn.rotation() : (useJigsawStore.getState().rotations[id] ?? 0) * 90;
+}
+
+/** Moves the canvas to a piece's cell, turned around the cell's centre, so its path can be traced. */
+function toPiece(ctx: Konva.Context, piece: Piece, at: { x: number; y: number }, degrees: number) {
+  ctx.translate(at.x + piece.width / 2, at.y + piece.height / 2);
+  if (degrees) ctx.rotate((degrees * Math.PI) / 180);
+  ctx.translate(-piece.width / 2, -piece.height / 2);
 }
 
 /** A short glow along the outline of pieces that just snapped, joined or locked in. */
@@ -57,7 +71,7 @@ export function Glow({
         for (const { piece, path } of paths) {
           const at = drawnAt(nodes, piece.id, positions[piece.id] ?? piece);
           ctx.save();
-          ctx.translate(at.x, at.y);
+          toPiece(ctx, piece, at, drawnRotation(nodes, piece.id));
           tracePath(ctx, path);
           ctx.restore();
         }
@@ -108,7 +122,7 @@ export function HeldOutlines({ puzzle, nodes, youId }: { puzzle: Puzzle; nodes: 
           for (const id of group.members) {
             const at = drawnAt(nodes, id, puzzle.pieces[id]!);
             ctx.save();
-            ctx.translate(at.x, at.y);
+            toPiece(ctx, puzzle.pieces[id]!, at, drawnRotation(nodes, id));
             tracePath(ctx, pathOf(id));
             ctx.restore();
           }

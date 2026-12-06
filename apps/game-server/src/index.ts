@@ -6,6 +6,7 @@ import express from "express";
 import { Server } from "socket.io";
 import { prisma } from "@playroom/db";
 import { socketAuth } from "./auth.ts";
+import { TempImages, cloudinaryStore } from "./cleanup/tempImages.ts";
 import { env } from "./env.ts";
 import { registerPlatformHandlers } from "./handlers/platform.ts";
 import { RoomManager } from "./rooms/RoomManager.ts";
@@ -28,9 +29,21 @@ const io: AppServer = new Server(httpServer, {
   maxHttpBufferSize: 32 * 1024,
 });
 
+// Temporary gallery photos: checked on room:settings, deleted at game over, image
+// swap and room close, plus a sweep now and every hour for files older than 6 hours.
+const tempImages = new TempImages(
+  cloudinaryStore({
+    cloudName: env.CLOUDINARY_CLOUD_NAME,
+    apiKey: env.CLOUDINARY_API_KEY,
+    apiSecret: env.CLOUDINARY_API_SECRET,
+  }),
+);
+const stopSweeper = tempImages.startSweeper(env.TEMP_SWEEP_INTERVAL_MS, env.TEMP_MAX_AGE_MS);
+
 const rooms = new RoomManager(io, {
   playerGraceMs: env.PLAYER_GRACE_MS,
   emptyRoomCloseMs: env.EMPTY_ROOM_CLOSE_MS,
+  tempImages,
 });
 
 io.use(socketAuth(env.GAME_SERVER_SECRET));
@@ -50,6 +63,7 @@ async function shutdown(signal: string) {
   const forceExit = setTimeout(() => process.exit(1), 10_000);
   forceExit.unref();
 
+  stopSweeper();
   rooms.shutdown();
   // Disconnects every socket (clients start reconnecting) and closes the HTTP server.
   await io.close();

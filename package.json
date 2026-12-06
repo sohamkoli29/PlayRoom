@@ -11,15 +11,17 @@
     "typecheck": "turbo run typecheck",
     "lint": "turbo run lint",
     "test": "turbo run test",
+    "posters:prepare": "node scripts/prepare-posters.mjs",
     "db:generate": "pnpm --filter @playroom/db db:generate",
     "db:push": "pnpm --filter @playroom/db db:push",
     "db:seed": "pnpm --filter @playroom/db db:seed",
     "db:studio": "pnpm --filter @playroom/db db:studio"
   },
   "devDependencies": {
+    "eslint": "^9.39.5",
+    "sharp": "^0.35.6",
     "turbo": "^2.11.13",
     "typescript": "~6.0.3",
-    "eslint": "^9.39.5",
     "typescript-eslint": "^8.74.0"
   }
 }

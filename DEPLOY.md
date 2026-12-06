@@ -76,13 +76,14 @@ From the Neon console (**Dashboard → Connect**) you need two strings for the h
 
 1. Render dashboard → **New → Blueprint** → connect the GitHub repo.
 2. Render reads `render.yaml` and shows one service, `playroom-game-server` (free plan). Click **Apply**.
-3. It asks for the three values marked `sync: false`:
+3. It asks for the values marked `sync: false`:
 
    | Key | Value | Where it comes from |
    | --- | --- | --- |
    | `GAME_SERVER_SECRET` | the hex secret from step 0 | you generated it; same value as on Vercel |
    | `DATABASE_URL` | Neon **pooled** string | Neon → Connect (step 1) |
    | `CLIENT_ORIGIN` | `https://playroom-xyz.vercel.app` | your Vercel domain. If you don't know it yet, use `https://<the project name you'll give Vercel>.vercel.app` and fix it in step 4 |
+   | `CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY`, `CLOUDINARY_API_SECRET` | your Cloudinary values | cloudinary.com → Settings → API Keys, same as on Vercel. The game server verifies uploaded photos and deletes them after the game. Leave empty to turn uploads off |
 
    `NODE_VERSION=22` and `SKIP_INSTALL_DEPS=true` are already set by the Blueprint.
 
@@ -99,7 +100,7 @@ From the Neon console (**Dashboard → Connect**) you need two strings for the h
 | Start Command | `cd apps/game-server && node dist/index.js` |
 | Instance type | Free |
 | Health Check Path (Advanced) | `/health` |
-| Environment | `NODE_VERSION=22`, `SKIP_INSTALL_DEPS=true`, plus the three keys in the table above |
+| Environment | `NODE_VERSION=22`, `SKIP_INSTALL_DEPS=true`, plus the keys in the table above |
 
 Do not set `PORT`: Render sets it and the server reads it.
 
@@ -148,7 +149,7 @@ npm install -g pnpm@10.14.0 && pnpm install --frozen-lockfile && pnpm turbo run 
    | `LIVEKIT_API_KEY` | API key | cloud.livekit.io → your project → Settings → API keys |
    | `LIVEKIT_API_SECRET` | API secret | same place |
    | `NEXT_PUBLIC_LIVEKIT_URL` | `wss://…livekit.cloud` | LiveKit project dashboard (WebSocket URL) |
-   | `CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY`, `CLOUDINARY_API_SECRET` | optional for now | Cloudinary dashboard. Not used until Milestone 10 |
+   | `CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY`, `CLOUDINARY_API_SECRET` | your Cloudinary values | cloudinary.com → Settings → API Keys. Signs gallery uploads. Same values as on Render. Leave out to turn uploads off |
 
    You don't need `AUTH_URL` or `AUTH_TRUST_HOST` on Vercel, because Auth.js detects the host there. You don't need `DIRECT_URL` either.
 
@@ -203,6 +204,7 @@ Use two different Google accounts (two browsers, or one normal and one private w
 - [ ] `/profile` total points went up by each round's score.
 - [ ] **Leave** from the results screen returns to `/games`.
 - [ ] Render **Logs** show `[rooms] CODE: game over after 30s` and no DB errors. Vercel **Logs** show no 500s.
+- [ ] Jigsaw: host picks **Upload from gallery** with a phone photo → both players see it, then start and finish the puzzle. Render **Logs** show `[temp-images] deleted playroom/temp/… (game over, room CODE)`, and the photo is gone from Cloudinary → Media Library.
 
 ## Troubleshooting
 
@@ -212,6 +214,7 @@ Use two different Google accounts (two browsers, or one normal and one private w
 | Lobby stuck on "Waking the game server…" for over 2 min, console shows a CORS error | `CLIENT_ORIGIN` on Render doesn't exactly match the Vercel origin |
 | Lobby connects to `localhost:4000` | `NEXT_PUBLIC_GAME_SERVER_URL` was missing at build time: set it and redeploy |
 | Google shows `redirect_uri_mismatch` | Step 5 redirect URI missing or mistyped |
+| "Upload from gallery" says uploads aren't set up | `CLOUDINARY_*` missing on Vercel (signing) or on Render (verifying) |
 | Google says "access blocked / app not verified" for a friend | Add them as a test user on the consent screen |
 | Video shows "unavailable right now" | LiveKit variables missing on Vercel, or the free monthly allowance is used up |
 | Render build: `Cannot find module '…/generated/prisma/…'` | `prisma generate` didn't run. Check the build log for the `postinstall` / `db:generate` step |

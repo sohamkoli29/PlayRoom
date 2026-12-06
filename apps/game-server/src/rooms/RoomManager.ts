@@ -1,8 +1,10 @@
 import { randomUUID } from "node:crypto";
 import {
   CHAT_RATE_LIMIT,
+  PICK_NEW_IMAGE,
   PlatformEvents as E,
   REACTION_RATE_LIMIT,
+  firstPoster,
   gameSettingsSchemas,
   isKnownGameSlug,
   startBlockReason,
@@ -12,6 +14,7 @@ import {
   type RoomState,
   type RoomStatusValue,
 } from "@playroom/shared";
+import type { DeleteReason, TempImages } from "../cleanup/tempImages.ts";
 import type { FinalScore, GameContext, GameModule, GameOverExtra } from "../games/GameModule.ts";
 import { getGameModuleFactory } from "../games/registry.ts";
 import { RateLimiter } from "../lib/rate-limit.ts";
@@ -64,6 +67,10 @@ type LiveRoom = {
   results: GameOverPayload | null;
   /** A one-off message for the lobby, e.g. "the game server restarted". Cleared on start. */
   notice: string | null;
+  /** A one-off message for the host only, e.g. "Pick a new photo or poster". */
+  hostNotice: string | null;
+  /** Serialises settings changes, which may wait for Cloudinary to check an upload. */
+  settingsQueue: Promise<unknown>;
   /**
    * Players who left while a game was running. Their seat row stays in Neon until
    * game over, so their score can still be saved; then the seat is freed.
@@ -75,7 +82,20 @@ type LiveRoom = {
   reactionLimiter: RateLimiter;
 };
 
-type Options = { playerGraceMs: number; emptyRoomCloseMs: number };
+type Options = { playerGraceMs: number; emptyRoomCloseMs: number; tempImages?: TempImages };
+
+/** An uploaded photo in a room's settings, if there is one (jigsaw only). */
+type UploadRef = { source: "upload"; url: string | null; publicId: string | null; width?: number | null; height?: number | null };
+
+function uploadOf(settings: Record<string, unknown>): UploadRef | null {
+  const image = settings.image as { source?: unknown } | undefined;
+  return image && typeof image === "object" && image.source === "upload" ? (image as UploadRef) : null;
+}
+
+/** Settings with the upload reference cleared (the file is deleted). */
+function withoutUpload(settings: Record<string, unknown>): Record<string, unknown> {
+  return { ...settings, image: { source: "upload", url: null, publicId: null, width: null, height: null } };
+}
 type Joined = { room: LiveRoom; player: LivePlayer };
 
 const OK: AckResponse = { ok: true };
@@ -175,17 +195,72 @@ export class RoomManager {
     return OK;
   }
 
-  updateSettings(socket: AppSocket, raw: Record<string, unknown>): AckResponse {
+  /**
+   * The host changed settings. An uploaded photo is checked with Cloudinary first
+   * (it must be in playroom/temp/ and tagged for this room); the url and size
+   * Cloudinary reports replace whatever the browser sent. When the image changes,
+   * the previous upload is deleted. Changes are applied one at a time, in order.
+   */
+  updateSettings(socket: AppSocket, raw: Record<string, unknown>): Promise<AckResponse> {
     const joined = this.joined(socket);
-    if ("error" in joined) return fail(joined.error);
-    const { room, player } = joined;
-    if (room.hostId !== player.id) return fail("Only the host can change settings");
-    if (room.status !== "LOBBY") return fail("Settings are locked once the game starts");
+    if ("error" in joined) return Promise.resolve(fail(joined.error));
+    const { room } = joined;
+    const run = room.settingsQueue.then(() => this.applySettings(socket, room, raw));
+    room.settingsQueue = run.catch(() => undefined);
+    return run;
+  }
+
+  private async applySettings(socket: AppSocket, room: LiveRoom, raw: Record<string, unknown>): Promise<AckResponse> {
+    const check = () => {
+      const player = room.players.get(socket.data.userId);
+      if (this.rooms.get(room.code) !== room || !player?.sockets.has(socket.id)) return "Join the room first";
+      if (room.hostId !== player.id) return "Only the host can change settings";
+      if (room.status !== "LOBBY" || room.game) return "Settings are locked once the game starts";
+      return null;
+    };
+    const refused = check();
+    if (refused) return fail(refused);
     if (!isKnownGameSlug(room.gameSlug)) return fail("This game has no settings");
 
     const parsed = gameSettingsSchemas[room.gameSlug].safeParse(raw);
     if (!parsed.success) return fail(parsed.error.issues[0]?.message ?? "Invalid settings");
-    room.settings = parsed.data;
+    let next: Record<string, unknown> = parsed.data;
+    const previous = uploadOf(room.settings);
+    const wanted = uploadOf(next);
+
+    let verifiedNew: string | null = null;
+    if (wanted) {
+      if (!wanted.publicId) return fail(PICK_NEW_IMAGE);
+      if (previous?.publicId === wanted.publicId && previous.url) {
+        // Same photo as before (another setting changed): keep the checked values.
+        next = { ...next, image: previous };
+      } else {
+        const tempImages = this.options.tempImages;
+        if (!tempImages?.enabled) return fail("Photo uploads aren't set up on the game server");
+        const result = await tempImages.verify(wanted.publicId, room.code);
+        if (!result.ok) {
+          console.warn(`[rooms] ${room.code}: refused upload ${wanted.publicId}: ${result.error}`);
+          return fail(result.error);
+        }
+        const { url, publicId, width, height } = result.upload;
+        next = { ...next, image: { source: "upload", url, publicId, width, height } };
+        verifiedNew = publicId;
+        // Things may have changed while Cloudinary answered.
+        const late = check();
+        if (late) {
+          this.deleteUpload(room, publicId, "unused");
+          return fail(late);
+        }
+      }
+    }
+
+    room.settings = next;
+    room.hostNotice = null;
+    // The host swapped the image (for a poster or another photo): the old file goes.
+    if (previous?.publicId && previous.publicId !== uploadOf(next)?.publicId) {
+      this.deleteUpload(room, previous.publicId, "image swapped");
+    }
+    if (verifiedNew) console.log(`[rooms] ${room.code}: host chose upload ${verifiedNew}`);
     this.broadcast(room);
     return OK;
   }
@@ -217,6 +292,7 @@ export class RoomManager {
     room.status = "PLAYING";
     room.results = null;
     room.notice = null;
+    room.hostNotice = null;
     for (const p of room.players.values()) p.ready = false;
     room.game = this.createGame(room, module);
     this.broadcast(room);
@@ -233,6 +309,11 @@ export class RoomManager {
     if (room.status !== "LOBBY") return fail("The game is still running");
     room.results = null;
     room.notice = null;
+    // After a custom puzzle the photo is gone: start again from the first poster.
+    if (uploadOf(room.settings)) {
+      room.settings = { ...room.settings, image: { source: "poster", slug: firstPoster().slug } };
+      room.hostNotice = PICK_NEW_IMAGE;
+    }
     for (const p of room.players.values()) p.ready = false;
     this.broadcast(room);
     return OK;
@@ -329,6 +410,12 @@ export class RoomManager {
     const restarted = row.status === "PLAYING";
     const schema = isKnownGameSlug(row.game.slug) ? gameSettingsSchemas[row.game.slug] : null;
     const parsedSettings = schema?.safeParse(row.settings);
+    let settings: Record<string, unknown> = parsedSettings?.success
+      ? parsedSettings.data
+      : ((row.settings ?? {}) as Record<string, unknown>);
+    // A photo left from a game this server lost (it restarted): delete it now.
+    const leftover = uploadOf(settings)?.publicId ?? null;
+    if (leftover) settings = withoutUpload(settings);
     const room: LiveRoom = {
       id: row.id,
       code: row.code,
@@ -336,15 +423,15 @@ export class RoomManager {
       minPlayers: row.game.minPlayers,
       status: restarted ? "LOBBY" : row.status,
       hostId: row.hostId,
-      settings: parsedSettings?.success
-        ? parsedSettings.data
-        : ((row.settings ?? {}) as Record<string, unknown>),
+      settings,
       players: new Map(),
       emptyTimer: null,
       starting: false,
       game: null,
       results: null,
       notice: restarted ? SERVER_RESTARTED_NOTICE : null,
+      hostNotice: null,
+      settingsQueue: Promise.resolve(),
       leftMidGame: new Set(),
       dbQueue: Promise.resolve(),
       chatLimiter: new RateLimiter(CHAT_RATE_LIMIT.messages, CHAT_RATE_LIMIT.windowMs),
@@ -355,9 +442,10 @@ export class RoomManager {
     for (const member of row.players) this.addPlayer(room, member);
     this.rooms.set(code, room);
     if (restarted) {
-      this.persist(room, () => markLobby(room.id));
+      this.persist(room, () => markLobby(room.id, leftover ? room.settings : undefined));
       console.log(`[rooms] ${code}: was mid-game when the server restarted, back to lobby`);
     }
+    if (leftover) this.deleteUpload(room, leftover, "server restarted");
     if (room.players.size === 0) this.startEmptyTimer(room);
     console.log(`[rooms] ${code}: loaded with ${room.players.size} seat(s)`);
     return room;
@@ -432,7 +520,13 @@ export class RoomManager {
     room.game?.module.dispose();
     room.game = null;
     const leftUserIds = [...room.leftMidGame];
-    this.persist(room, () => markFinished(room.id, leftUserIds));
+    const upload = uploadOf(room.settings)?.publicId ?? null;
+    if (upload) {
+      this.deleteUpload(room, upload, "room closed");
+      room.settings = withoutUpload(room.settings);
+    }
+    const settings = upload ? room.settings : undefined;
+    this.persist(room, () => markFinished(room.id, leftUserIds, settings));
     console.log(`[rooms] ${room.code}: closed after being empty`);
   }
 
@@ -485,6 +579,7 @@ export class RoomManager {
       settings: room.settings,
       results: room.results,
       notice: room.notice,
+      hostNotice: room.hostNotice,
     };
   }
 
@@ -560,6 +655,12 @@ export class RoomManager {
     for (const p of room.players.values()) p.ready = false;
     const leftUserIds = [...room.leftMidGame];
     room.leftMidGame.clear();
+    // A custom puzzle's photo lives only for its game: delete it, forget it.
+    const upload = uploadOf(room.settings)?.publicId ?? null;
+    if (upload) {
+      this.deleteUpload(room, upload, "game over");
+      room.settings = withoutUpload(room.settings);
+    }
 
     this.io.to(room.code).emit(E.GameOver, results);
     this.broadcast(room);
@@ -571,9 +672,20 @@ export class RoomManager {
       bestStreak,
       badges,
     }));
-    const saved = { gameId: game.id, roomId: room.id, completed: results.reason === "completed" };
+    const saved = {
+      gameId: game.id,
+      roomId: room.id,
+      completed: results.reason === "completed",
+      // Neon's copy of the settings drops the deleted photo too.
+      ...(upload ? { settings: room.settings } : {}),
+    };
     this.persist(room, () => saveGameResults(saved, rows, leftUserIds));
     console.log(`[rooms] ${room.code}: game over after ${results.durationSec}s`);
+  }
+
+  /** Deletes a temporary photo in the background (logged; the hourly sweep catches failures). */
+  private deleteUpload(room: LiveRoom, publicId: string, reason: DeleteReason) {
+    void this.options.tempImages?.delete(publicId, reason, room.code);
   }
 
   /** Game modules use their own event names, outside the typed platform map. */

@@ -1,17 +1,14 @@
+import { POSTER_MANIFEST, type PosterEntry } from "./poster-manifest.ts";
 import { DEFAULT_POSTER_SLUG } from "./schemas/jigsaw.ts";
 
 // Default puzzle posters. The files are served by Vercel from apps/web/public/posters/
-// (no database); this manifest lives in the shared package so the game server also
+// (no database); this list lives in the shared package so the game server also
 // knows each image's size and can cut the same puzzle the browsers will.
-// Each file is cropped to 16:9 or 3:4 and kept under 500 KB. Adding a poster means
-// dropping the file in apps/web/public/posters/ and adding one entry here.
-export type Poster = { slug: string; title: string; file: string; width: number; height: number };
+// `pnpm posters:prepare` crops each source photo to 4:3 or 3:4, keeps it under
+// 500 KB, makes a thumbnail and regenerates poster-manifest.ts.
+export type Poster = PosterEntry;
 
-export const POSTERS: readonly Poster[] = [
-  { slug: DEFAULT_POSTER_SLUG, title: "City Lagoon", file: "/posters/city.jpg", width: 2048, height: 1152 },
-  { slug: "forest-trail", title: "Forest Trail", file: "/posters/forest.jpg", width: 1200, height: 1600 },
-  { slug: "sunset-sky", title: "Sunset Sky", file: "/posters/sunset.jpg", width: 1536, height: 2048 },
-];
+export const POSTERS: readonly Poster[] = POSTER_MANIFEST;
 
 export function getPoster(slug: string): Poster | undefined {
   return POSTERS.find((poster) => poster.slug === slug);
@@ -20,4 +17,9 @@ export function getPoster(slug: string): Poster | undefined {
 /** The poster for `slug`, or the default one for an unknown or retired slug. */
 export function posterOrDefault(slug: string | undefined): Poster {
   return (slug ? getPoster(slug) : undefined) ?? getPoster(DEFAULT_POSTER_SLUG) ?? POSTERS[0]!;
+}
+
+/** The first poster: where a room's image goes back to after a custom (uploaded) puzzle. */
+export function firstPoster(): Poster {
+  return POSTERS[0]!;
 }

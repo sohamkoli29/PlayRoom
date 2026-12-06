@@ -1,27 +1,37 @@
 import { z } from "zod";
+import { DEFAULT_POSTER_SLUG } from "../poster-manifest.ts";
 
 // Host settings from the doc's "Host settings before start" table.
 export const PIECE_COUNTS = [12, 24, 48, 100, 200, 300] as const;
-export const KNOB_STYLES = ["classic", "peanut", "round", "square", "mixed"] as const;
+export const KNOB_STYLES = ["classic", "peanut", "round", "square", "weave", "mixed"] as const;
 export const CUT_STYLES = ["grid", "wavy", "random"] as const;
 export const TIME_LIMITS_MIN = [10, 20, 30] as const; // null = no limit
 
-/**
- * Slug of the default poster. The poster list itself lives in
- * apps/web/lib/posters.ts; the files are in apps/web/public/posters/.
- */
-export const DEFAULT_POSTER_SLUG = "city-lagoon";
+// Slug of the default poster: the first one in the generated manifest
+// (posters.ts has the list; the files are in apps/web/public/posters/).
+export { DEFAULT_POSTER_SLUG };
 
 const posterImageSchema = z.object({
   source: z.literal("poster"),
   slug: z.string().regex(/^[a-z0-9-]{1,40}$/, "Invalid poster"),
 });
 
-// Temporary Cloudinary upload (Milestone 10). url/publicId become null once deleted.
+/**
+ * Temporary Cloudinary upload (Milestone 10). The host sends url, publicId and
+ * the photo's size; the game server checks the publicId with Cloudinary, then
+ * replaces url, width and height with Cloudinary's own values. url and publicId
+ * become null once the file is deleted (game over, image swapped, room closed).
+ */
 const uploadImageSchema = z.object({
   source: z.literal("upload"),
-  url: z.url().nullable(),
-  publicId: z.string().max(200).nullable(),
+  url: z.url().max(500).nullable(),
+  publicId: z
+    .string()
+    .max(200)
+    .regex(/^[A-Za-z0-9_\-/]+$/, "Invalid upload id")
+    .nullable(),
+  width: z.number().int().positive().max(20_000).nullable().default(null),
+  height: z.number().int().positive().max(20_000).nullable().default(null),
 });
 
 export const puzzleImageSchema = z.discriminatedUnion("source", [
@@ -52,16 +62,17 @@ export const jigsawSettingsSchema = z.object({
 
 export type JigsawSettings = z.infer<typeof jigsawSettingsSchema>;
 
+/** Shown to the host when the room's photo is gone (deleted after the last game). */
+export const PICK_NEW_IMAGE = "Pick a new photo or poster";
+
 /**
- * Why these settings can't be played yet, or null. Milestone 8 plays classic knobs
- * on a straight grid with a default poster; the rest arrives in Milestone 10. The
- * game server refuses to start otherwise, and the lobby greys those options out.
+ * Why these settings can't be played, or null. Every shape, cut and rotation
+ * setting is playable since Milestone 10; only a deleted upload can't be.
+ * The game server refuses to start otherwise, and the lobby explains it.
  */
-export function jigsawUnsupportedReason(settings: JigsawSettings): string | null {
-  if (settings.knobStyle !== "classic") return "Knob shapes other than Classic are coming in Milestone 10";
-  if (settings.knobsPerEdge !== 1) return "Two knobs per edge are coming in Milestone 10";
-  if (settings.cutStyle !== "grid") return "Wavy and random cuts are coming in Milestone 10";
-  if (settings.rotation) return "Piece rotation is coming in Milestone 10";
-  if (settings.image.source !== "poster") return "Photo uploads are coming in Milestone 10";
+export function jigsawUnplayableReason(settings: JigsawSettings): string | null {
+  if (settings.image.source === "upload" && (!settings.image.url || !settings.image.publicId)) {
+    return PICK_NEW_IMAGE;
+  }
   return null;
 }

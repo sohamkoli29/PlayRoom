@@ -13,6 +13,7 @@ import {
   pieceHeldSchema,
   pieceMovedSchema,
   piecePlacedSchema,
+  pieceRotatedSchema,
   pieceSnappedSchema,
   scoreUpdateSchema,
   type JigsawStatePayload,
@@ -23,8 +24,9 @@ import type { BoardNet } from "./board";
 
 export type JigsawMeta = Pick<JigsawStatePayload, "imageUrl" | "ghostImage">;
 
-function puzzleKey(s: Pick<JigsawStatePayload, "seed" | "pieceCount" | "imageWidth" | "imageHeight" | "knobStyle" | "knobsPerEdge" | "cutStyle">) {
-  return [s.seed, s.pieceCount, s.imageWidth, s.imageHeight, s.knobStyle, s.knobsPerEdge, s.cutStyle].join(":");
+type PuzzleInputs = "seed" | "pieceCount" | "imageWidth" | "imageHeight" | "knobStyle" | "knobsPerEdge" | "cutStyle" | "rotation";
+function puzzleKey(s: Pick<JigsawStatePayload, PuzzleInputs>) {
+  return [s.seed, s.pieceCount, s.imageWidth, s.imageHeight, s.knobStyle, s.knobsPerEdge, s.cutStyle, s.rotation].join(":");
 }
 
 /**
@@ -56,6 +58,7 @@ export function useJigsawSync(channel: GameChannel, youId: string) {
             knobStyle: state.knobStyle,
             knobsPerEdge: state.knobsPerEdge,
             cutStyle: state.cutStyle,
+            rotation: state.rotation,
           });
           if (puzzle.cols !== state.cols || puzzle.rows !== state.rows) {
             setError("This puzzle doesn't match the game server's. Refresh the page to try again.");
@@ -86,6 +89,10 @@ export function useJigsawSync(channel: GameChannel, youId: string) {
       channel.on(E.PiecePlaced, (raw) => {
         const m = piecePlacedSchema.safeParse(raw);
         if (m.success) store().applyPlaced(m.data.pieceId, m.data.by, m.data.points, m.data.multiplier);
+      }),
+      channel.on(E.PieceRotated, (raw) => {
+        const m = pieceRotatedSchema.safeParse(raw);
+        if (m.success) store().applyRotated(m.data.pieceId, m.data.rotation, m.data.x, m.data.y);
       }),
       channel.on(E.Held, (raw) => {
         const m = pieceHeldSchema.safeParse(raw);
@@ -120,6 +127,7 @@ export function useJigsawSync(channel: GameChannel, youId: string) {
       grab: (pieceId) => channel.send(E.PieceGrab, { pieceId }),
       move: (pieceId, x, y) => channel.send(E.PieceMove, { pieceId, x, y }),
       drop: (pieceId, x, y) => channel.send(E.PieceDrop, { pieceId, x, y }),
+      rotate: (pieceId, around) => channel.send(E.PieceRotate, { pieceId, around }),
     }),
     [channel, youId],
   );

@@ -107,6 +107,40 @@ Click Race (`click-race`, Milestone 6) is the platform test game: a 30-second ro
 
 Production build: `pnpm build` bundles the server and the workspace packages into `apps/game-server/dist/index.js` with tsup; start it with `node dist/index.js` from `apps/game-server`. Deployment steps are in [DEPLOY.md](DEPLOY.md).
 
+## Jigsaw pictures and settings (Milestone 10)
+
+### Posters
+
+The built-in pictures live in `apps/web/public/posters/` (1600 px on the long side, each under 500 KB) with 400 px thumbnails in `public/posters/thumbs/`. To add or replace them:
+
+1. Put the full-size photos in `apps/web/posters-src/` (git-ignored). The file name becomes the title: `mountain-lake.jpg` → "Mountain lake".
+2. Run from the repo root:
+
+   ```powershell
+   pnpm posters:prepare
+   ```
+
+   It centre-crops each photo to 4:3 (3:4 for portrait photos), resizes it, writes the JPEG and its thumbnail, and regenerates `packages/shared/src/poster-manifest.ts`. The first poster is the default. If `posters-src/` is missing or empty it uses `apps/web/posters-originals/` instead. It never deletes old files: it lists any that are no longer in the manifest so you can remove them yourself.
+
+### Gallery uploads
+
+The host can also pick **Upload from gallery** in the lobby (jpg, png, webp or heic). The browser fixes the orientation, shrinks the photo to at most 2048 px and 2 MB, and uploads it straight to Cloudinary with a signature from `POST /api/uploads/sign` (host of a lobby room only). The game server then checks it with the Cloudinary Admin API (it must be in `playroom/temp/` and tagged for this room) before anyone sees it.
+
+Uploaded photos are temporary and never get a database row. `apps/game-server/src/cleanup/tempImages.ts` deletes the photo when the game ends, when the host picks another picture, when the room closes and when the game server restarts. A sweep at startup and every hour deletes anything in `playroom/temp/` older than 6 hours. Each deletion is logged as `[temp-images] deleted …`. After **Play again** following an uploaded photo, the picture goes back to the first poster and the host sees "Pick a new photo or poster".
+
+Setup: create a free Cloudinary account, then copy the **Cloud name**, **API key** and **API secret** (Settings → API Keys) into both `apps/web/.env.local` and `apps/game-server/.env` as `CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY` and `CLOUDINARY_API_SECRET`. Restart `pnpm dev`.
+
+### Piece settings
+
+All settings are in the lobby (host only; everyone else sees them live):
+
+- **Knob shape:** classic, peanut, round, square, or mixed (a seeded pick per edge).
+- **Knobs per edge:** 1, or 2 (at about 1/3 and 2/3, both pointing the same way).
+- **Cut style:** grid, wavy, or random (jittered corners and curved lines).
+- **Rotation:** pieces start turned in 90° steps. Turn a piece by tapping its round handle, right-clicking it, or pressing **R**. A piece only locks in place when it's upright, and two pieces only join when they're turned the same way.
+
+The shapes are generated in `packages/jigsaw-core`. Try every combination at `/dev/jigsaw` (dev only).
+
 ## LiveKit setup (video and audio)
 
 Video and audio run on LiveKit Cloud's free **Build** plan. PlayRoom never relays media itself: each player sends one stream to LiveKit, which forwards it to the others. When the plan's monthly allowance is used up, new connections fail (they are never billed) and the room shows "Video is unavailable right now — the game still works".
@@ -134,11 +168,12 @@ How the call works:
 | `pnpm build` | Production builds: web (`.next`) and game server (`apps/game-server/dist`) |
 | `pnpm typecheck` | `tsc --noEmit` across the workspace |
 | `pnpm lint` | ESLint across the workspace |
-| `pnpm test` | Vitest unit tests (packages/jigsaw-core) |
+| `pnpm test` | Vitest unit tests (packages/jigsaw-core, apps/game-server) |
 | `pnpm db:generate` | Regenerate the Prisma client (also runs after `pnpm install` and before dev/build/typecheck) |
 | `pnpm db:push` | Sync `packages/db/prisma/schema.prisma` to Neon |
 | `pnpm db:seed` | Insert the default games (idempotent) |
 | `pnpm db:studio` | Open Prisma Studio |
+| `pnpm posters:prepare` | Resize `apps/web/posters-src/` into the built-in posters and regenerate the manifest |
 
 ## Deploying
 
@@ -150,4 +185,4 @@ See `apps/web/.env.example` and `apps/game-server/.env.example`. All `.env*` fil
 
 ## Data rules
 
-The database stores only durable data (users, rooms, results). Live game state stays in the game server's memory and is never written per move. Uploaded gallery photos never get a database row and are deleted from Cloudinary when the game ends.
+The database stores only durable data (users, rooms, results). Live game state stays in the game server's memory and is never written per move. Uploaded gallery photos never get a database row and are deleted from Cloudinary when the game ends (by the game server, see "Gallery uploads" above).

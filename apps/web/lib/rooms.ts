@@ -35,6 +35,9 @@ export async function createRoom(
   if (!settings.success) {
     return fail(400, settings.error.issues[0]?.message ?? "Invalid game settings");
   }
+  // Photos are uploaded from the lobby, where the game server checks them.
+  const image = (settings.data as { image?: { source?: string } }).image;
+  if (image?.source === "upload") return fail(400, "Upload a photo from the lobby instead");
 
   // 32^6 ≈ 1 billion codes, so a clash is rare; retry a few times if one happens.
   for (let attempt = 0; attempt < 5; attempt++) {

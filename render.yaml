@@ -16,6 +16,7 @@ services:
         - apps/game-server/**
         - packages/db/**
         - packages/shared/**
+        - packages/jigsaw-core/**
         - package.json
         - pnpm-lock.yaml
         - pnpm-workspace.yaml
@@ -35,4 +36,11 @@ services:
       - key: DATABASE_URL
         sync: false
       - key: CLIENT_ORIGIN
+        sync: false
+      # Milestone 10: checks and deletes temporary gallery photos.
+      - key: CLOUDINARY_CLOUD_NAME
+        sync: false
+      - key: CLOUDINARY_API_KEY
+        sync: false
+      - key: CLOUDINARY_API_SECRET
         sync: false

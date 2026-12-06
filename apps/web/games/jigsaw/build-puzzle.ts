@@ -1,20 +1,19 @@
 import { generatePuzzle, type Puzzle } from "@playroom/jigsaw-core";
 import type { JigsawSettings } from "@playroom/shared";
-import type { Poster } from "@/lib/posters";
 
 export type BuildResult = { puzzle: Puzzle; error: null } | { puzzle: null; error: string };
 
-/** Generates the puzzle for a poster, turning "not built yet" settings into a message. */
+/** Generates the puzzle for an image size, turning a generator error into a message. */
 export function buildPuzzle(
   seed: number,
-  poster: Poster,
-  settings: Pick<JigsawSettings, "pieceCount" | "knobStyle" | "knobsPerEdge" | "cutStyle">,
+  image: { width: number; height: number },
+  settings: Pick<JigsawSettings, "pieceCount" | "knobStyle" | "knobsPerEdge" | "cutStyle" | "rotation">,
 ): BuildResult {
   try {
     const puzzle = generatePuzzle({
       seed,
-      imageWidth: poster.width,
-      imageHeight: poster.height,
+      imageWidth: image.width,
+      imageHeight: image.height,
       ...settings,
     });
     return { puzzle, error: null };

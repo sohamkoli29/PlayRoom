@@ -2,16 +2,20 @@ import { Board, generatePuzzle, randomSeed, type Puzzle } from "@playroom/jigsaw
 import {
   JIGSAW_LOCK_IDLE_MS,
   JIGSAW_MOVES_PER_SEC,
+  JIGSAW_ROTATES_PER_SEC,
   JIGSAW_MOVE_TICK_MS,
   JigsawEvents as E,
   JIGSAW_CLIENT_EVENTS,
   SEAT_COLOURS,
+  cloudinaryFillUrl,
   jigsawSettingsSchema,
-  jigsawUnsupportedReason,
+  jigsawUnplayableReason,
   pieceDropSchema,
   pieceGrabSchema,
   pieceMoveSchema,
+  pieceRotateSchema,
   posterOrDefault,
+  uploadPuzzleSize,
   type GameOverPayload,
   type JigsawSeat,
   type JigsawSettings,
@@ -20,6 +24,7 @@ import {
   type PieceHeldPayload,
   type PieceMovedPayload,
   type PiecePlacedPayload,
+  type PieceRotatedPayload,
   type PieceSnappedPayload,
   type ScoreUpdatePayload,
 } from "@playroom/shared";
@@ -61,12 +66,15 @@ export class JigsawGame implements GameModule<unknown, JigsawStatePayload> {
   private board: Board | null = null;
   private scoring = new JigsawScoring([]);
   private imageUrl = "";
+  /** True for an uploaded photo: it is deleted at game over, so the end screen doesn't link it. */
+  private imageIsUpload = false;
   private startedAt = 0;
   private endsAt: number | null = null;
   private over = false;
   private readonly locks = new LockTable(JIGSAW_LOCK_IDLE_MS);
   private readonly seats = new Map<string, Seat>();
   private readonly limiter = new RateLimiter(JIGSAW_MOVES_PER_SEC, 1000);
+  private readonly rotateLimiter = new RateLimiter(JIGSAW_ROTATES_PER_SEC, 1000);
   /** Latest move per player, sent to the others on the next tick. */
   private readonly pendingMoves = new Map<string, PieceMovedPayload>();
   private readonly timers: NodeJS.Timeout[] = [];
@@ -76,22 +84,22 @@ export class JigsawGame implements GameModule<unknown, JigsawStatePayload> {
   validateSettings(raw: unknown): string | null {
     const parsed = jigsawSettingsSchema.safeParse(raw ?? {});
     if (!parsed.success) return parsed.error.issues[0]?.message ?? "Invalid jigsaw settings";
-    return jigsawUnsupportedReason(parsed.data);
+    return jigsawUnplayableReason(parsed.data);
   }
 
   onInit(ctx: Ctx) {
     this.settings = jigsawSettingsSchema.parse(ctx.settings ?? {});
-    // Uploads arrive in Milestone 10; validateSettings already refused them.
-    const poster = posterOrDefault(this.settings.image.source === "poster" ? this.settings.image.slug : undefined);
-    this.imageUrl = poster.file;
+    const image = this.puzzleImage();
+    this.imageUrl = image.url;
     this.puzzle = generatePuzzle({
       seed: randomSeed(),
-      imageWidth: poster.width,
-      imageHeight: poster.height,
+      imageWidth: image.width,
+      imageHeight: image.height,
       pieceCount: this.settings.pieceCount,
       knobStyle: this.settings.knobStyle,
       knobsPerEdge: this.settings.knobsPerEdge,
       cutStyle: this.settings.cutStyle,
+      rotation: this.settings.rotation,
     });
     this.board = new Board(this.puzzle);
     this.scoring = new JigsawScoring(this.puzzle.pieces.map((p) => p.type));
@@ -140,6 +148,11 @@ export class JigsawGame implements GameModule<unknown, JigsawStatePayload> {
         if (parsed.success) this.drop(ctx, userId, parsed.data.pieceId, parsed.data.x, parsed.data.y);
         return;
       }
+      case E.PieceRotate: {
+        const parsed = pieceRotateSchema.safeParse(payload);
+        if (parsed.success) this.rotate(ctx, userId, parsed.data.pieceId, parsed.data.around);
+        return;
+      }
     }
   }
 
@@ -147,6 +160,7 @@ export class JigsawGame implements GameModule<unknown, JigsawStatePayload> {
     // The seat stays: their score and placed count are still saved at game over.
     this.releaseLocksOf(ctx, userId);
     this.limiter.forget(userId);
+    this.rotateLimiter.forget(userId);
   }
 
   onDisconnect(ctx: Ctx, userId: string) {
@@ -166,6 +180,7 @@ export class JigsawGame implements GameModule<unknown, JigsawStatePayload> {
       knobStyle: puzzle.knobStyle,
       knobsPerEdge: puzzle.knobsPerEdge,
       cutStyle: puzzle.cutStyle,
+      rotation: puzzle.rotation,
       imageUrl: this.imageUrl,
       imageWidth: puzzle.width,
       imageHeight: puzzle.height,
@@ -219,6 +234,41 @@ export class JigsawGame implements GameModule<unknown, JigsawStatePayload> {
     board.moveTo(pieceId, at.x, at.y);
     this.locks.touch(groupId, this.clock.now());
     this.pendingMoves.set(userId, { pieceId, x: at.x, y: at.y, by: userId });
+  }
+
+  /**
+   * A quarter turn (rotation on). Allowed on a group the player holds, or one
+   * nobody holds; never on placed pieces. The server turns it and tells everyone
+   * the new rotation and where `pieceId` is, so every screen lays the group out alike.
+   */
+  private rotate(ctx: Ctx, userId: string, pieceId: number, around: "group" | "piece") {
+    const board = this.board!;
+    if (!this.puzzle!.rotation || !board.has(pieceId)) return;
+    const groupId = board.groupOf(pieceId);
+    if (board.isPlaced(pieceId)) {
+      ctx.sendTo(userId, E.GrabDenied, { pieceId, heldBy: null } satisfies PieceGrabDeniedPayload);
+      return;
+    }
+    const lock = this.locks.get(groupId);
+    if (lock && lock.userId !== userId) {
+      ctx.sendTo(userId, E.GrabDenied, { pieceId, heldBy: lock.userId } satisfies PieceGrabDeniedPayload);
+      return;
+    }
+    if (!this.rotateLimiter.take(userId, this.clock.now())) return;
+    // Turning around the held piece only makes sense while you hold it.
+    const pivot = around === "piece" && lock ? "piece" : "group";
+    if (!board.rotate(pieceId, pivot)) return;
+    if (lock) this.locks.touch(groupId, this.clock.now());
+    // The latest move would put the group back where it was before the turn.
+    if (lock) this.pendingMoves.delete(userId);
+    const at = board.position(pieceId);
+    ctx.broadcast(E.PieceRotated, {
+      pieceId,
+      rotation: board.rotation(pieceId),
+      x: at.x,
+      y: at.y,
+      by: userId,
+    } satisfies PieceRotatedPayload);
   }
 
   private drop(ctx: Ctx, userId: string, pieceId: number, x: number, y: number) {
@@ -290,12 +340,32 @@ export class JigsawGame implements GameModule<unknown, JigsawStatePayload> {
         placedBy: [...seats]
           .sort((a, b) => b.placed - a.placed)
           .map((s) => ({ userId: s.userId, placed: s.placed })),
-        jigsaw: { piecesPlaced: board.placedCount, piecesTotal: board.size, imageUrl: this.imageUrl },
+        jigsaw: {
+          piecesPlaced: board.placedCount,
+          piecesTotal: board.size,
+          // An uploaded photo is deleted as the game ends: nothing to show.
+          imageUrl: this.imageIsUpload ? "" : this.imageUrl,
+        },
       },
     );
   }
 
   // ---------- helpers ----------
+
+  /**
+   * The picture to cut: a default poster, or the room's checked upload cropped
+   * by Cloudinary (c_fill) to 4:3 or 3:4. validateSettings refused a deleted upload.
+   */
+  private puzzleImage(): { url: string; width: number; height: number } {
+    const image = this.settings.image;
+    if (image.source === "upload" && image.url && image.width && image.height) {
+      this.imageIsUpload = true;
+      const size = uploadPuzzleSize(image.width, image.height);
+      return { url: cloudinaryFillUrl(image.url, size.width, size.height), ...size };
+    }
+    const poster = posterOrDefault(image.source === "poster" ? image.slug : undefined);
+    return { url: poster.file, width: poster.width, height: poster.height };
+  }
 
   /** Keeps a dragged piece's cell inside the scatter area plus a margin. */
   private clamp(x: number, y: number) {

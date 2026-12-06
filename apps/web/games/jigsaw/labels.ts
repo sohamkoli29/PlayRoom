@@ -5,6 +5,7 @@ export const KNOB_LABELS: Record<JigsawSettings["knobStyle"], string> = {
   peanut: "Peanut",
   round: "Round bubble",
   square: "Square (no knobs)",
+  weave: "Peanut weave (no knobs)",
   mixed: "Mixed random",
 };
 

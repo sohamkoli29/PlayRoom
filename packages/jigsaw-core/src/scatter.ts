@@ -1,7 +1,7 @@
 import type { Rng } from "./rng.ts";
 import type { Piece, Rect } from "./types.ts";
 
-type Board = { width: number; height: number; size: number };
+type Board = { width: number; height: number; size: number; rotation?: boolean };
 
 /** Space kept clear between the target area and any scattered piece's outline. */
 export const SCATTER_GAP = 0.15; // share of the cell size
@@ -12,9 +12,9 @@ export const SCATTER_GAP = 0.15; // share of the cell size
  */
 export function scatterPieces(pieces: Piece[], board: Board, rng: Rng): Rect {
   if (pieces.length === 0) return { x: 0, y: 0, width: board.width, height: board.height };
-  const first = pieces[0]!;
-  const cellW = first.width;
-  const cellH = first.height;
+  // Slots fit the biggest piece; smaller ones sit in the middle of theirs.
+  const cellW = Math.max(...pieces.map((p) => p.width));
+  const cellH = Math.max(...pieces.map((p) => p.height));
   const gap = SCATTER_GAP * board.size;
 
   // The largest outline of any piece, relative to its cell's top-left.
@@ -24,6 +24,13 @@ export function scatterPieces(pieces: Piece[], board: Board, rng: Rng): Rect {
     right: Math.max(...pieces.map((p) => p.bounds.x + p.bounds.width - p.width)),
     bottom: Math.max(...pieces.map((p) => p.bounds.y + p.bounds.height - p.height)),
   };
+  // Turned pieces can point any outline corner any way: reach the farthest one
+  // from the cell's centre in every direction.
+  const radius = board.rotation ? Math.max(...pieces.map(outlineRadius)) : 0;
+  if (board.rotation) {
+    reach.left = reach.right = Math.max(0, radius - cellW / 2);
+    reach.top = reach.bottom = Math.max(0, radius - cellH / 2);
+  }
   // Slots a bit bigger than a cell, so knobs of neighbouring pieces rarely overlap.
   const slotW = cellW + board.size * 0.45;
   const slotH = cellH + board.size * 0.45;
@@ -82,13 +89,30 @@ export function scatterPieces(pieces: Piece[], board: Board, rng: Rng): Rect {
   let maxY = board.height;
   pieces.forEach((piece, index) => {
     const { slot } = chosen[index]!;
-    const x = slot.x + rng.range(-jitterX, jitterX);
-    const y = slot.y + rng.range(-jitterY, jitterY);
+    const x = slot.x + (cellW - piece.width) / 2 + rng.range(-jitterX, jitterX);
+    const y = slot.y + (cellH - piece.height) / 2 + rng.range(-jitterY, jitterY);
     piece.start = { x, y };
-    minX = Math.min(minX, x + piece.bounds.x);
-    minY = Math.min(minY, y + piece.bounds.y);
-    maxX = Math.max(maxX, x + piece.bounds.x + piece.bounds.width);
-    maxY = Math.max(maxY, y + piece.bounds.y + piece.bounds.height);
+    // With rotation on, any turn of the piece fits in the circle around its centre.
+    const b = board.rotation
+      ? { x: piece.width / 2 - radius, y: piece.height / 2 - radius, width: 2 * radius, height: 2 * radius }
+      : piece.bounds;
+    minX = Math.min(minX, x + b.x);
+    minY = Math.min(minY, y + b.y);
+    maxX = Math.max(maxX, x + b.x + b.width);
+    maxY = Math.max(maxY, y + b.y + b.height);
   });
   return { x: minX, y: minY, width: maxX - minX, height: maxY - minY };
+}
+
+/** Distance from the cell's centre to the farthest corner of the piece's outline box. */
+function outlineRadius(piece: Piece): number {
+  const cx = piece.width / 2;
+  const cy = piece.height / 2;
+  const b = piece.bounds;
+  return Math.max(
+    Math.hypot(b.x - cx, b.y - cy),
+    Math.hypot(b.x + b.width - cx, b.y - cy),
+    Math.hypot(b.x - cx, b.y + b.height - cy),
+    Math.hypot(b.x + b.width - cx, b.y + b.height - cy),
+  );
 }

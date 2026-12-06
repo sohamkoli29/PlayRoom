@@ -32,3 +32,19 @@ export function gridFor(pieceCount: number, imageWidth: number, imageHeight: num
   const { cols, rows, cellW, cellH } = best;
   return { cols, rows, cellW, cellH };
 }
+
+/**
+ * Basket weave: pieces are two cells long, laid in 2 × 2 blocks that alternate
+ * a pair across with a pair down. So the cell grid is even both ways, and
+ * `pieceCount` pieces need about pieceCount / 2 blocks.
+ */
+export function weaveGridFor(pieceCount: number, imageWidth: number, imageHeight: number): Grid {
+  // A 2 × 2 block has the same shape as a cell, so pick the blocks like cells, then halve them.
+  const blocks = gridFor(Math.max(MIN_PIECES, Math.round(pieceCount / 2)), imageWidth, imageHeight);
+  return { cols: blocks.cols * 2, rows: blocks.rows * 2, cellW: blocks.cellW / 2, cellH: blocks.cellH / 2 };
+}
+
+/** In a basket weave, true when the 2 × 2 block holding cell (r, c) holds a pair laid across. */
+export function weaveAcross(r: number, c: number): boolean {
+  return (Math.floor(r / 2) + Math.floor(c / 2)) % 2 === 0;
+}

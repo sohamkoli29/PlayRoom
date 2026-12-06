@@ -6,6 +6,7 @@ export * from "./badges.ts";
 export * from "./room-code.ts";
 export * from "./schemas/profile.ts";
 export * from "./posters.ts";
+export * from "./uploads.ts";
 export * from "./schemas/jigsaw.ts";
 export * from "./schemas/jigsaw-events.ts";
 export * from "./schemas/click-race.ts";

@@ -9,15 +9,17 @@ export function piecePath(piece: Piece): PathCommand[] {
   const ox = piece.x;
   const oy = piece.y;
   const at = (p: Point) => ({ x: p.x - ox, y: p.y - oy });
-  const commands: PathCommand[] = [{ type: "moveTo", ...at({ x: piece.x, y: piece.y }) }];
+  // Start where the top side starts: the cell's top-left, or its jittered corner.
+  const top = piece.edges.top[0]!;
+  const first = top.kind === "flat" ? top.from : top.reversed ? top.edge.to : top.edge.from;
+  const commands: PathCommand[] = [{ type: "moveTo", ...at(first) }];
   const curve = (c1: Point, c2: Point, to: Point): PathCommand => {
     const a = at(c1);
     const b = at(c2);
     return { type: "bezierCurveTo", cp1x: a.x, cp1y: a.y, cp2x: b.x, cp2y: b.y, ...at(to) };
   };
 
-  for (const side of SIDES) {
-    const edge = piece.edges[side];
+  for (const edge of SIDES.flatMap((side) => piece.edges[side])) {
     if (edge.kind === "flat") {
       commands.push({ type: "lineTo", ...at(edge.to) });
       continue;

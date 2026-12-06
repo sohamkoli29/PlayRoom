@@ -1,32 +1,19 @@
 import type { Rng } from "../rng.ts";
-import type { CubicSegment, KnobsPerEdge, Point } from "../types.ts";
-
-export type EdgeShapeInput = {
-  from: Point;
-  to: Point;
-  /** Unit vector the knob bulges along when `direction` is +1. */
-  normal: Point;
-  direction: 1 | -1;
-  /** Knob scale: the shorter side of a cell, in board units. */
-  size: number;
-  knobsPerEdge: KnobsPerEdge;
-  rng: Rng;
-};
-
-/** Draws one shared cut from `from` to `to` as cubic Béziers in board units. */
-export type EdgeShape = (input: EdgeShapeInput) => CubicSegment[];
+import type { CubicSegment } from "../types.ts";
 
 /**
- * Maps edge-local coordinates (`along` from `from` towards `to`, `across` in the
- * knob's direction) to board units.
+ * Edge shapes are drawn in the edge's local frame: `x` runs along the edge from
+ * 0 to its length and `y` is the knob's height (positive = the bulge side).
+ * warp.ts then maps them onto the real, possibly curved or jittered, cut line.
  */
-export function edgeFrame({ from, to, normal, direction }: EdgeShapeInput) {
-  const length = Math.hypot(to.x - from.x, to.y - from.y);
-  const ux = (to.x - from.x) / length;
-  const uy = (to.y - from.y) / length;
-  const point = (along: number, across: number): Point => ({
-    x: from.x + ux * along + normal.x * across * direction,
-    y: from.y + uy * along + normal.y * across * direction,
-  });
-  return { length, point };
-}
+export type LocalSegment = CubicSegment;
+
+/** Where one knob sits on an edge: it is drawn from (a, 0) to (b, 0) around `centre`. */
+export type KnobSlot = { a: number; b: number; centre: number };
+
+/**
+ * Draws one knob in local units. `unit` is the knob's scale (about a cell's
+ * shorter side; smaller with two knobs per edge). Each drawer takes the same
+ * number of random draws every time, so the shapes are reproducible.
+ */
+export type KnobDrawer = (slot: KnobSlot, unit: number, rng: Rng) => LocalSegment[];

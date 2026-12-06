@@ -68,14 +68,21 @@ export function ResultsScreen({ results, youId, isHost, presentIds, onPlayAgain,
         {team && (
           <div className="flex flex-col gap-4 rounded-lg border bg-muted/40 p-3 sm:flex-row sm:items-center">
             <div className="relative aspect-4/3 w-full shrink-0 overflow-hidden rounded-md border bg-muted sm:w-40">
-              <Image
-                src={team.imageUrl}
-                alt="The puzzle picture"
-                fill
-                unoptimized
-                sizes="160px"
-                className={cn("object-cover", results.reason !== "completed" && "opacity-70 grayscale-[40%]")}
-              />
+              {team.imageUrl ? (
+                <Image
+                  src={team.imageUrl}
+                  alt="The puzzle picture"
+                  fill
+                  unoptimized
+                  sizes="160px"
+                  className={cn("object-cover", results.reason !== "completed" && "opacity-70 grayscale-[40%]")}
+                />
+              ) : (
+                // An uploaded photo is deleted as the game ends.
+                <p className="flex size-full items-center justify-center p-2 text-center text-xs text-muted-foreground">
+                  Your photo was deleted when the game ended
+                </p>
+              )}
             </div>
             <dl className="grid flex-1 grid-cols-3 gap-2 text-center sm:text-left">
               <div>

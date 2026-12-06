@@ -1,48 +1,84 @@
 "use client";
 
 import { useId, type ReactNode } from "react";
-import { ImageIcon } from "lucide-react";
+import { toast } from "sonner";
 import {
   CUT_STYLES,
   KNOB_STYLES,
   PIECE_COUNTS,
   TIME_LIMITS_MIN,
   jigsawSettingsSchema,
-  posterOrDefault,
+  type AckResponse,
   type JigsawSettings,
 } from "@playroom/shared";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
-import { CUT_LABELS, KNOB_LABELS, timeLimitLabel } from "./labels";
+import { ImagePicker } from "./image-picker";
+import { timeLimitLabel } from "./labels";
+import { CutOverlayPreview, ShapeChoices } from "./settings-previews";
 
 type Props = {
+  code: string;
   settings: unknown;
   disabled?: boolean;
-  onChange: (next: JigsawSettings) => void;
+  /** Host-only one-off message, e.g. "Pick a new photo or poster". */
+  hostNotice?: string | null;
+  onChange: (next: JigsawSettings) => Promise<AckResponse>;
+};
+
+const SHORT_KNOB_LABELS: Record<JigsawSettings["knobStyle"], string> = {
+  classic: "Classic",
+  peanut: "Peanut",
+  round: "Round",
+  square: "Square",
+  weave: "Weave",
+  mixed: "Mixed",
+};
+const SHORT_CUT_LABELS: Record<JigsawSettings["cutStyle"], string> = {
+  grid: "Straight",
+  wavy: "Wavy",
+  random: "Random",
 };
 
 // Select values are strings; these map them to labels for the trigger.
 const pieceItems = Object.fromEntries(PIECE_COUNTS.map((n) => [String(n), `${n} pieces`]));
-const knobItems: Record<string, string> = KNOB_LABELS;
 const knobsPerEdgeItems = { "1": "1 per edge", "2": "2 per edge" };
-const cutItems: Record<string, string> = CUT_LABELS;
 const timeItems: Record<string, string> = {
   none: timeLimitLabel(null),
   ...Object.fromEntries(TIME_LIMITS_MIN.map((n) => [String(n), timeLimitLabel(n)])),
 };
 
-/** Host-only jigsaw settings. Every change is sent to the game server at once. */
-export function JigsawSettingsPanel({ settings, disabled, onChange }: Props) {
+/**
+ * Host-only jigsaw settings: the picture (posters or a temporary upload), the
+ * cut, and the rules. Every change is sent to the game server at once; shape
+ * and cut choices show a sample piece, and the picture shows the cut lines.
+ */
+export function JigsawSettingsPanel({ code, settings, disabled, hostNotice, onChange }: Props) {
   const current = jigsawSettingsSchema.parse(settings ?? {});
-  const set = (patch: Partial<JigsawSettings>) => onChange({ ...current, ...patch });
+  const set = (patch: Partial<JigsawSettings>) => {
+    void onChange({ ...current, ...patch }).then((result) => {
+      if (!result.ok) toast.error(result.error);
+    });
+  };
 
   return (
     <div className="flex flex-col gap-4">
-      <div className="flex items-center gap-3 rounded-lg border border-dashed p-3 text-sm text-muted-foreground">
-        <ImageIcon className="size-5 shrink-0" />
-        {posterOrDefault(current.image.source === "poster" ? current.image.slug : undefined).title} poster. The poster
-        picker and photo uploads are coming in Milestone 10.
+      <div className="flex flex-col gap-2">
+        <Label className="text-muted-foreground">Picture</Label>
+        {hostNotice && (
+          <p role="status" className="rounded-md border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-sm">
+            {hostNotice}
+          </p>
+        )}
+        <ImagePicker
+          code={code}
+          image={current.image}
+          editable
+          disabled={disabled}
+          onPick={(image) => onChange({ ...current, image })}
+        />
+        <CutOverlayPreview settings={current} />
       </div>
 
       <Field label="Pieces">
@@ -67,28 +103,18 @@ export function JigsawSettingsPanel({ settings, disabled, onChange }: Props) {
         )}
       </Field>
 
-      <Field label="Knob shape">
-        {(id) => (
-          <Select
-            items={knobItems}
-            value={current.knobStyle}
-            onValueChange={(v) => v && set({ knobStyle: v as JigsawSettings["knobStyle"] })}
-            disabled={disabled}
-          >
-            <SelectTrigger id={id} className="w-40">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              {KNOB_STYLES.map((style) => (
-                <SelectItem key={style} value={style} disabled={style !== "classic"}>
-                  {KNOB_LABELS[style]}
-                  {style !== "classic" && <Soon />}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-        )}
-      </Field>
+      <div className="flex flex-col gap-1.5">
+        <Label className="font-normal text-muted-foreground">Knob shape</Label>
+        <ShapeChoices
+          label="Knob shape"
+          options={KNOB_STYLES}
+          value={current.knobStyle}
+          labels={SHORT_KNOB_LABELS}
+          disabled={disabled}
+          preview={(knobStyle) => ({ knobStyle, cutStyle: "grid", knobsPerEdge: current.knobsPerEdge })}
+          onChange={(knobStyle) => set({ knobStyle })}
+        />
+      </div>
 
       <Field label="Knobs per edge">
         {(id) => (
@@ -103,36 +129,24 @@ export function JigsawSettingsPanel({ settings, disabled, onChange }: Props) {
             </SelectTrigger>
             <SelectContent>
               <SelectItem value="1">1 per edge</SelectItem>
-              <SelectItem value="2" disabled>
-                2 per edge <Soon />
-              </SelectItem>
+              <SelectItem value="2">2 per edge</SelectItem>
             </SelectContent>
           </Select>
         )}
       </Field>
 
-      <Field label="Cut style">
-        {(id) => (
-          <Select
-            items={cutItems}
-            value={current.cutStyle}
-            onValueChange={(v) => v && set({ cutStyle: v as JigsawSettings["cutStyle"] })}
-            disabled={disabled}
-          >
-            <SelectTrigger id={id} className="w-40">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              {CUT_STYLES.map((style) => (
-                <SelectItem key={style} value={style} disabled={style !== "grid"}>
-                  {CUT_LABELS[style]}
-                  {style !== "grid" && <Soon />}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-        )}
-      </Field>
+      <div className="flex flex-col gap-1.5">
+        <Label className="font-normal text-muted-foreground">Cut style</Label>
+        <ShapeChoices
+          label="Cut style"
+          options={CUT_STYLES}
+          value={current.cutStyle}
+          labels={SHORT_CUT_LABELS}
+          disabled={disabled}
+          preview={(cutStyle) => ({ knobStyle: current.knobStyle, cutStyle, knobsPerEdge: current.knobsPerEdge })}
+          onChange={(cutStyle) => set({ cutStyle })}
+        />
+      </div>
 
       <Field label="Time limit">
         {(id) => (
@@ -156,14 +170,13 @@ export function JigsawSettingsPanel({ settings, disabled, onChange }: Props) {
         )}
       </Field>
 
-      <Field label="Rotate pieces (90° steps)" hint="Coming in Milestone 10">
+      <Field label="Rotate pieces (90° steps)" hint="Turn with right-click, R or the ↻ handle">
         {(id) => (
           <Switch
             id={id}
             checked={current.rotation}
             onCheckedChange={(checked) => set({ rotation: checked })}
-            // Only so a room saved with rotation on can switch it off.
-            disabled={disabled || !current.rotation}
+            disabled={disabled}
           />
         )}
       </Field>
@@ -201,9 +214,4 @@ function Field({
       {children(id)}
     </div>
   );
-}
-
-/** Marks an option that can't be picked yet. */
-function Soon() {
-  return <span className="ml-auto pl-2 text-xs text-muted-foreground">Coming in Milestone 10</span>;
 }

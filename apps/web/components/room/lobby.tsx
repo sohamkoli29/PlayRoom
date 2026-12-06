@@ -6,7 +6,7 @@ import { Check, Gamepad2 } from "lucide-react";
 import { toast } from "sonner";
 import {
   jigsawSettingsSchema,
-  jigsawUnsupportedReason,
+  jigsawUnplayableReason,
   startBlockReason,
   type AckResponse,
   type RoomInfo,
@@ -17,7 +17,9 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { GameCallStrip, LobbyCall } from "@/components/call/call-panel";
 import { useCall } from "@/components/call/call-provider";
 import { GAME_RULES } from "@/games/catalog";
+import { ImagePicker } from "@/games/jigsaw/image-picker";
 import { JigsawSettingsPanel } from "@/games/jigsaw/settings-panel";
+import { CutOverlayPreview } from "@/games/jigsaw/settings-previews";
 import { GameView, hasGameView } from "@/games/registry";
 import { useRoomSocket } from "@/lib/socket";
 import { cn } from "@/lib/utils";
@@ -228,10 +230,14 @@ export function Lobby({ initial, youId }: Props) {
                 <CardContent>
                   {isHost && inLobby && game.slug === "jigsaw" ? (
                     <JigsawSettingsPanel
+                      code={code}
                       settings={settings}
                       disabled={!connected}
-                      onChange={(next) => void notify(actions.updateSettings(next))}
+                      hostNotice={live?.hostNotice ?? null}
+                      onChange={actions.updateSettings}
                     />
+                  ) : game.slug === "jigsaw" ? (
+                    <JigsawSettingsView code={code} settings={settings} />
                   ) : GAME_RULES[game.slug] ? (
                     <p className="text-sm text-muted-foreground">{GAME_RULES[game.slug]}</p>
                   ) : (
@@ -261,7 +267,20 @@ export function Lobby({ initial, youId }: Props) {
 function unplayableReason(slug: string, settings: Record<string, unknown>): string | null {
   if (slug !== "jigsaw") return null;
   const parsed = jigsawSettingsSchema.safeParse(settings);
-  return parsed.success ? jigsawUnsupportedReason(parsed.data) : "These settings aren't valid";
+  return parsed.success ? jigsawUnplayableReason(parsed.data) : "These settings aren't valid";
+}
+
+/** What players who aren't the host see: the chosen picture (live), its cut, and the settings. */
+function JigsawSettingsView({ code, settings }: { code: string; settings: Record<string, unknown> }) {
+  const parsed = jigsawSettingsSchema.safeParse(settings);
+  if (!parsed.success) return <SettingsSummary gameSlug="jigsaw" settings={settings} />;
+  return (
+    <div className="flex flex-col gap-4">
+      <ImagePicker code={code} image={parsed.data.image} editable={false} />
+      <CutOverlayPreview settings={parsed.data} />
+      <SettingsSummary gameSlug="jigsaw" settings={settings} />
+    </div>
+  );
 }
 
 async function notify(pending: Promise<AckResponse>) {
