@@ -11,9 +11,12 @@ const FLOAT_MS = 2_600;
 export function ReactionBar({
   disabled,
   onReact,
+  compact = false,
 }: {
   disabled?: boolean;
   onReact: (emoji: ReactionEmoji) => Promise<AckResponse>;
+  /** Smaller buttons for the dock's chat panel. */
+  compact?: boolean;
 }) {
   async function react(emoji: ReactionEmoji) {
     const result = await onReact(emoji);
@@ -25,8 +28,8 @@ export function ReactionBar({
         <Button
           key={emoji}
           variant="ghost"
-          size="icon"
-          className="text-xl"
+          size={compact ? "icon-sm" : "icon"}
+          className={compact ? "text-lg" : "text-xl"}
           disabled={disabled}
           onClick={() => void react(emoji)}
           aria-label={`React with ${emoji}`}

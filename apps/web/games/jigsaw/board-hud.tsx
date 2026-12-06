@@ -28,7 +28,10 @@ export function BoardHud({ total, loading, error, showFinishCard, onFit, onZoomI
   return (
     <>
       <div className="pointer-events-none absolute inset-x-0 top-0 flex items-start justify-between gap-2 p-3">
-        <div className="pointer-events-auto flex items-center gap-3 rounded-lg bg-background/90 px-3 py-1.5 text-sm shadow-sm backdrop-blur">
+        <div
+          className="pointer-events-auto flex items-center gap-3 rounded-lg bg-background/90 px-3 py-1.5 text-sm shadow-sm backdrop-blur"
+          data-dock-avoid
+        >
           <span className="font-medium tabular-nums" aria-live="polite">
             {placed} / {total} placed
           </span>

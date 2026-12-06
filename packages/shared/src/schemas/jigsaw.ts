@@ -3,6 +3,8 @@ import { DEFAULT_POSTER_SLUG } from "../poster-manifest.ts";
 
 // Host settings from the doc's "Host settings before start" table.
 export const PIECE_COUNTS = [12, 24, 48, 100, 200, 300] as const;
+/** Phones and tablets cap puzzles here so the board stays smooth (doc: "Risks and gotchas"). */
+export const TOUCH_MAX_PIECES = 100;
 export const KNOB_STYLES = ["classic", "peanut", "round", "square", "weave", "mixed"] as const;
 export const CUT_STYLES = ["grid", "wavy", "random"] as const;
 export const TIME_LIMITS_MIN = [10, 20, 30] as const; // null = no limit

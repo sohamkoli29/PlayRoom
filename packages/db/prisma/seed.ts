@@ -14,7 +14,8 @@ const games = [
     enabled: true,
   },
   {
-    // Milestone 6 platform test game; the catalogue shows it with a "Test" badge.
+    // Milestone 6 platform test game. Retired in Milestone 11: disabled (no new rooms) and
+    // left out of the catalogue (games/catalog.ts HIDDEN_GAMES); its code stays.
     slug: "click-race",
     name: "Click Race (test)",
     description:
@@ -22,7 +23,7 @@ const games = [
     thumbnail: "/games/click-race.svg",
     minPlayers: 1,
     maxPlayers: 8,
-    enabled: true,
+    enabled: false,
   },
   {
     slug: "draw-guess",
@@ -49,7 +50,7 @@ async function main() {
     // Update too, so re-running the seed fixes names, limits and thumbnails.
     const { slug, ...data } = game;
     await prisma.game.upsert({ where: { slug }, update: data, create: game });
-    console.log(`Seeded game: ${game.name} (${slug})${game.enabled ? "" : " [coming soon]"}`);
+    console.log(`Seeded game: ${game.name} (${slug})${game.enabled ? "" : " [disabled]"}`);
   }
 }
 

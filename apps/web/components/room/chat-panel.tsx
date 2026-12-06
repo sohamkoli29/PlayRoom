@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState, type FormEvent } from "react";
-import { SendHorizontal } from "lucide-react";
+import { MessageCircle, SendHorizontal } from "lucide-react";
 import { toast } from "sonner";
 import { CHAT_MAX_LENGTH, type AckResponse } from "@playroom/shared";
 import { Button } from "@/components/ui/button";
@@ -15,11 +15,16 @@ type Props = {
   youId: string;
   disabled?: boolean;
   onSend: (text: string) => Promise<AckResponse>;
+  /** Only the latest few messages, without a scrolling list (the phone's mini view). */
+  limit?: number;
+  /** id for the message input, so the dock can focus it. */
+  inputId?: string;
 };
 
 /** Room chat. Messages are plain React text, never rendered as HTML. */
-export function ChatPanel({ youId, disabled, onSend }: Props) {
-  const messages = useRoomStore((s) => s.messages);
+export function ChatPanel({ youId, disabled, onSend, limit, inputId }: Props) {
+  const allMessages = useRoomStore((s) => s.messages);
+  const messages = limit ? allMessages.slice(-limit) : allMessages;
   const [text, setText] = useState("");
   const [sending, setSending] = useState(false);
   const listRef = useRef<HTMLDivElement>(null);
@@ -29,7 +34,7 @@ export function ChatPanel({ youId, disabled, onSend }: Props) {
   useEffect(() => {
     const list = listRef.current;
     if (list && stickToBottom.current) list.scrollTop = list.scrollHeight;
-  }, [messages]);
+  }, [allMessages]);
 
   function onScroll() {
     const list = listRef.current;
@@ -58,15 +63,21 @@ export function ChatPanel({ youId, disabled, onSend }: Props) {
       <div
         ref={listRef}
         onScroll={onScroll}
-        className="min-h-0 flex-1 overflow-y-auto pr-1"
+        className={cn("min-h-0 overflow-y-auto pr-1", !limit && "flex-1")}
         role="log"
         aria-live="polite"
         aria-label="Chat messages"
       >
         {messages.length === 0 ? (
-          <p className="py-8 text-center text-sm text-muted-foreground">
-            No messages yet. Say hi!
-          </p>
+          <div
+            className={cn(
+              "flex flex-col items-center gap-2 text-center text-sm text-muted-foreground",
+              limit ? "py-1" : "py-8",
+            )}
+          >
+            {!limit && <MessageCircle className="size-8 opacity-40" aria-hidden />}
+            <p>No messages yet. Say hi!</p>
+          </div>
         ) : (
           <ul className="flex flex-col gap-1">
             {messages.map((message, index) => {
@@ -76,7 +87,11 @@ export function ChatPanel({ youId, disabled, onSend }: Props) {
               return (
                 <li
                   key={message.id}
-                  className={cn("flex flex-col text-sm", mine ? "items-end" : "items-start", firstOfRun && index > 0 && "mt-2")}
+                  className={cn(
+                    "flex flex-col text-sm",
+                    mine ? "items-end" : "items-start",
+                    firstOfRun && index > 0 && "mt-2",
+                  )}
                 >
                   {firstOfRun && !mine && (
                     <span className="mb-0.5 px-1 text-xs font-semibold text-muted-foreground">{message.name}</span>
@@ -85,7 +100,9 @@ export function ChatPanel({ youId, disabled, onSend }: Props) {
                   <div
                     className={cn(
                       "max-w-[85%] rounded-2xl px-3 py-1.5 break-words",
-                      mine ? "rounded-br-md bg-primary text-primary-foreground" : "rounded-bl-md bg-muted text-foreground",
+                      mine
+                        ? "rounded-br-md bg-primary text-primary-foreground"
+                        : "rounded-bl-md bg-muted text-foreground",
                     )}
                   >
                     <p className="whitespace-pre-wrap">{message.text}</p>
@@ -115,6 +132,7 @@ export function ChatPanel({ youId, disabled, onSend }: Props) {
             placeholder={disabled ? "Connecting…" : "Message the room"}
             disabled={disabled}
             aria-label="Chat message"
+            id={inputId}
             autoComplete="off"
           />
           <Button
@@ -126,9 +144,7 @@ export function ChatPanel({ youId, disabled, onSend }: Props) {
             <SendHorizontal />
           </Button>
         </div>
-        {remaining <= 50 && (
-          <p className="text-right text-xs text-muted-foreground">{remaining} characters left</p>
-        )}
+        {remaining <= 50 && <p className="text-right text-xs text-muted-foreground">{remaining} characters left</p>}
       </form>
     </div>
   );

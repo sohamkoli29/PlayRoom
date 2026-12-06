@@ -1,6 +1,12 @@
 // Plain per-game facts the server-rendered pages need (no React, no client code).
 // The playable client views are in registry.ts.
 
+/**
+ * Games left out of the catalogue entirely (not even "coming soon"). Click Race was
+ * the Milestone 6 platform test; its code stays so it can come back for testing.
+ */
+export const HIDDEN_GAMES: readonly string[] = ["click-race"];
+
 /** Extra badge on the catalogue card, e.g. for test games. */
 export const GAME_BADGES: Record<string, string> = {
   "click-race": "Test",

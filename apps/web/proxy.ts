@@ -12,7 +12,12 @@ const PUBLIC_PATHS = new Set(["/", "/login"]);
 export default auth((request) => {
   const { pathname, search } = request.nextUrl;
 
-  if (PUBLIC_PATHS.has(pathname) || pathname.startsWith("/api/auth/")) {
+  // The share-preview image is fetched by chat apps that aren't signed in.
+  if (PUBLIC_PATHS.has(pathname) || pathname.startsWith("/api/auth/") || pathname.startsWith("/opengraph-image")) {
+    return NextResponse.next();
+  }
+  // Production has no /dev pages: let the request through to a plain 404, not the login page.
+  if (process.env.NODE_ENV === "production" && (pathname === "/dev" || pathname.startsWith("/dev/"))) {
     return NextResponse.next();
   }
   if (request.auth?.user) return NextResponse.next();
@@ -27,6 +32,6 @@ export default auth((request) => {
 export const config = {
   // Skip Next internals, default posters and static files from public/.
   matcher: [
-    "/((?!_next/static|_next/image|posters/|favicon.ico|.*\\.(?:svg|png|jpg|jpeg|gif|webp|ico|txt)$).*)",
+    "/((?!_next/static|_next/image|posters/|sounds/|favicon.ico|.*\\.(?:svg|png|jpg|jpeg|gif|webp|ico|txt|wav)$).*)",
   ],
 };

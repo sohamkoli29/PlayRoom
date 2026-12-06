@@ -1,12 +1,13 @@
 "use client";
 
-import { useId, type ReactNode } from "react";
+import { useEffect, useId, useRef, type ReactNode } from "react";
 import { toast } from "sonner";
 import {
   CUT_STYLES,
   KNOB_STYLES,
   PIECE_COUNTS,
   TIME_LIMITS_MIN,
+  TOUCH_MAX_PIECES,
   jigsawSettingsSchema,
   type AckResponse,
   type JigsawSettings,
@@ -14,6 +15,7 @@ import {
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
+import { useIsTouch } from "@/lib/use-media-query";
 import { ImagePicker } from "./image-picker";
 import { timeLimitLabel } from "./labels";
 import { CutOverlayPreview, ShapeChoices } from "./settings-previews";
@@ -62,6 +64,18 @@ export function JigsawSettingsPanel({ code, settings, disabled, hostNotice, onCh
     });
   };
 
+  // Phones and tablets get at most 100 pieces; a bigger count picked elsewhere is lowered once.
+  const touch = useIsTouch();
+  const tooBig = touch && current.pieceCount > TOUCH_MAX_PIECES;
+  const lowered = useRef(false);
+  useEffect(() => {
+    if (!tooBig || disabled || lowered.current) return;
+    lowered.current = true;
+    void onChange({ ...current, pieceCount: TOUCH_MAX_PIECES }).then((result) => {
+      if (result.ok) toast(`Lowered to ${TOUCH_MAX_PIECES} pieces: bigger puzzles lag on phones and tablets.`);
+    });
+  }, [tooBig, disabled, current, onChange]);
+
   return (
     <div className="flex flex-col gap-4">
       <div className="flex flex-col gap-2">
@@ -81,7 +95,10 @@ export function JigsawSettingsPanel({ code, settings, disabled, hostNotice, onCh
         <CutOverlayPreview settings={current} />
       </div>
 
-      <Field label="Pieces">
+      <Field
+        label="Pieces"
+        hint={touch ? `Up to ${TOUCH_MAX_PIECES} on phones and tablets, so the board stays smooth` : undefined}
+      >
         {(id) => (
           <Select
             items={pieceItems}
@@ -94,8 +111,8 @@ export function JigsawSettingsPanel({ code, settings, disabled, hostNotice, onCh
             </SelectTrigger>
             <SelectContent>
               {PIECE_COUNTS.map((n) => (
-                <SelectItem key={n} value={String(n)}>
-                  {n} pieces
+                <SelectItem key={n} value={String(n)} disabled={touch && n > TOUCH_MAX_PIECES}>
+                  {n} pieces{touch && n > TOUCH_MAX_PIECES ? " (desktop only)" : ""}
                 </SelectItem>
               ))}
             </SelectContent>
@@ -195,15 +212,7 @@ export function JigsawSettingsPanel({ code, settings, disabled, hostNotice, onCh
   );
 }
 
-function Field({
-  label,
-  hint,
-  children,
-}: {
-  label: string;
-  hint?: string;
-  children: (id: string) => ReactNode;
-}) {
+function Field({ label, hint, children }: { label: string; hint?: string; children: (id: string) => ReactNode }) {
   const id = useId();
   return (
     <div className="flex items-center justify-between gap-4">

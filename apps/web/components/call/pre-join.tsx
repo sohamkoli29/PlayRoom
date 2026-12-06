@@ -89,7 +89,7 @@ export function PreJoin() {
   const refreshKey = `${videoTrack?.mediaStreamID ?? ""}-${audioTrack?.mediaStreamID ?? ""}`;
 
   return (
-    <div className="grid gap-4 md:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
+    <div className="grid gap-4 @xl:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
       <div className="flex flex-col gap-3">
         <div className="relative aspect-video overflow-hidden rounded-lg bg-muted">
           {prefs.camOn && videoTrack ? (

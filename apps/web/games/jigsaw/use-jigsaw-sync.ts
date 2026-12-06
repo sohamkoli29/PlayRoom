@@ -19,6 +19,7 @@ import {
   type JigsawStatePayload,
 } from "@playroom/shared";
 import type { GameChannel } from "@/games/types";
+import { playSound, vibrate } from "@/lib/sounds";
 import { useJigsawStore } from "@/store/jigsaw-store";
 import type { BoardNet } from "./board";
 
@@ -84,11 +85,19 @@ export function useJigsawSync(channel: GameChannel, youId: string) {
       }),
       channel.on(E.PieceSnapped, (raw) => {
         const m = pieceSnappedSchema.safeParse(raw);
-        if (m.success) store().applySnapped(m.data.groupId, m.data.pieceIds, m.data.x, m.data.y, m.data.by, m.data.points);
+        if (!m.success) return;
+        store().applySnapped(m.data.groupId, m.data.pieceIds, m.data.x, m.data.y, m.data.by, m.data.points);
+        // Everyone's snaps are heard; other players' a little quieter.
+        playSound("snap", m.data.by === youId ? 1 : 0.35);
       }),
       channel.on(E.PiecePlaced, (raw) => {
         const m = piecePlacedSchema.safeParse(raw);
-        if (m.success) store().applyPlaced(m.data.pieceId, m.data.by, m.data.points, m.data.multiplier);
+        if (!m.success) return;
+        const wasFinished = store().finishedAt !== null;
+        store().applyPlaced(m.data.pieceId, m.data.by, m.data.points, m.data.multiplier);
+        if (!wasFinished && store().finishedAt !== null) playSound("complete");
+        else playSound("placed", m.data.by === youId ? 1 : 0.35);
+        if (m.data.by === youId) vibrate();
       }),
       channel.on(E.PieceRotated, (raw) => {
         const m = pieceRotatedSchema.safeParse(raw);
@@ -140,6 +149,7 @@ function announceStreak(before: number, after: number) {
   const was = before >= JIGSAW_STREAK_FROM;
   const is = after >= JIGSAW_STREAK_FROM;
   if (!was && is) {
+    playSound("streak");
     toast(`🔥 Streak! Placements now score ×${JIGSAW_STREAK_MULTIPLIER}`, { id: "streak", duration: 2500 });
   } else if (was && !is) {
     toast(`Streak over after ${before} placements`, { id: "streak", duration: 2500 });

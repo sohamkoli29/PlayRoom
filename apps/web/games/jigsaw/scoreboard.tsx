@@ -18,7 +18,7 @@ export function Scoreboard({ youId, players }: { youId: string; players: RoomPla
   const ranked = rankScores([...seats].sort((a, b) => b.placed - a.placed));
 
   return (
-    <section aria-label="Scoreboard">
+    <section aria-label="Scoreboard" data-dock-avoid>
       <h2 className="mb-2 text-xs font-medium tracking-wide text-muted-foreground uppercase">Scoreboard</h2>
       <LayoutGroup>
         <ol className="flex flex-col gap-1">

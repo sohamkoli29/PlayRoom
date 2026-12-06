@@ -142,3 +142,25 @@
     opacity: 0;
   }
 }
+
+/* Landing page jigsaw: the loose pieces bob gently (components/landing/jigsaw-preview.tsx). */
+@keyframes landing-bob {
+  0%,
+  100% {
+    translate: 0 0;
+  }
+  50% {
+    translate: 0 -18px;
+  }
+}
+.landing-loose {
+  animation: landing-bob 4s ease-in-out infinite;
+}
+.landing-loose:nth-of-type(2n) {
+  animation-delay: -1.3s;
+}
+@media (prefers-reduced-motion: reduce) {
+  .landing-loose {
+    animation: none;
+  }
+}

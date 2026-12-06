@@ -61,7 +61,7 @@ pnpm db:push
 pnpm db:seed
 ```
 
-`db:seed` is safe to re-run. It creates or updates the game catalogue, including **Click Race (test)**.
+`db:seed` is safe to re-run. It creates or updates the game catalogue. Since Milestone 11 it also disables **Click Race (test)**, which the catalogue no longer shows.
 
 From the Neon console (**Dashboard → Connect**) you need two strings for the hosts below:
 
@@ -192,18 +192,19 @@ Use two different Google accounts (two browsers, or one normal and one private w
 
 - [ ] `https://playroom-game-server.onrender.com/health` shows `{"ok":true,…}`.
 - [ ] Landing page loads. In DevTools → Network there's a `health` request to the Render URL (status shows as opaque/0 because it's `no-cors`, which is expected).
-- [ ] **Get started** → Google sign-in → back on `/games`. The catalogue shows Co-op Jigsaw, **Click Race (test)** with a **Test** badge, and two "Coming soon" cards.
+- [ ] **Get started** → Google sign-in → back on `/games`. The catalogue shows Co-op Jigsaw and two "Coming soon" cards (Click Race is hidden since Milestone 11).
+- [ ] `https://<your-app>.vercel.app/dev/jigsaw` answers **404**, and sharing the site link in a chat app shows the PlayRoom preview image.
 - [ ] `/profile` shows your name, total points and games played.
-- [ ] Click Race → **Create room** → lobby opens with a code. No "Can't open this room" error, and the "Waking the game server" banner clears within about a minute.
+- [ ] Co-op Jigsaw → **Create room** → lobby opens with a code. No "Can't open this room" error, and the "Waking the game server" banner clears within about a minute.
 - [ ] Second account: **Copy invite link** → open it → it joins the same room. Both player lists update live.
 - [ ] Both: **Join call** with camera and mic on → each sees the other's video and hears audio.
 - [ ] Chat message and a reaction show up on both screens.
-- [ ] Player 2 **I'm ready** → host **Start game** → both see the countdown and live score bars move as each taps.
-- [ ] After 30 s both see **Results** with the right order. The call is still connected (video never dropped).
+- [ ] Player 2 **I'm ready** → host **Start game** → the board fills the screen with the dock bubble collapsed; a chat message from the other player shows an unread badge and a preview.
+- [ ] Finish the puzzle: both see **Results** with the right order. The call is still connected (video never dropped).
 - [ ] Host **Play again** → both are back in the lobby. Start a second round to be sure.
 - [ ] `/profile` total points went up by each round's score.
 - [ ] **Leave** from the results screen returns to `/games`.
-- [ ] Render **Logs** show `[rooms] CODE: game over after 30s` and no DB errors. Vercel **Logs** show no 500s.
+- [ ] Render **Logs** show `[rooms] CODE: game over …` and no DB errors. Vercel **Logs** show no 500s.
 - [ ] Jigsaw: host picks **Upload from gallery** with a phone photo → both players see it, then start and finish the puzzle. Render **Logs** show `[temp-images] deleted playroom/temp/… (game over, room CODE)`, and the photo is gone from Cloudinary → Media Library.
 
 ## Troubleshooting
