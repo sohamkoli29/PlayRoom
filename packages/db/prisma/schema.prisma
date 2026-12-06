@@ -2,8 +2,8 @@
 // users, rooms and results. Live game state never lives here.
 
 generator client {
-  provider = "prisma-client"
-  output   = "../src/generated/prisma"
+  provider            = "prisma-client"
+  output              = "../src/generated/prisma"
   // .ts import paths so both tsx (game server, seed) and Next.js resolve the
   // generated files straight from source.
   moduleFormat        = "esm"
@@ -30,6 +30,7 @@ model User {
   sessions      Session[]
   hostedRooms   Room[]       @relation("host")
   players       RoomPlayer[]
+  results       GameResult[]
 }
 
 model Account {
@@ -71,15 +72,15 @@ model VerificationToken {
 // ---------- PlayRoom tables ----------
 
 model Game {
-  id         String  @id @default(cuid())
-  slug       String  @unique // "jigsaw"
-  name       String
+  id          String  @id @default(cuid())
+  slug        String  @unique // "jigsaw"
+  name        String
   description String? // one or two sentences for the game page
-  thumbnail  String
-  minPlayers Int     @default(1)
-  maxPlayers Int     @default(8)
-  enabled    Boolean @default(true)
-  rooms      Room[]
+  thumbnail   String
+  minPlayers  Int     @default(1)
+  maxPlayers  Int     @default(8)
+  enabled     Boolean @default(true)
+  rooms       Room[]
 }
 
 model Room {
@@ -98,6 +99,7 @@ model Room {
   createdAt  DateTime     @default(now())
   finishedAt DateTime?
   players    RoomPlayer[]
+  results    GameResult[]
 }
 
 enum RoomStatus {
@@ -107,16 +109,41 @@ enum RoomStatus {
 }
 
 model RoomPlayer {
-  id       String   @id @default(cuid())
-  roomId   String
-  room     Room     @relation(fields: [roomId], references: [id])
-  userId   String
-  user     User     @relation(fields: [userId], references: [id])
-  score    Int      @default(0)
-  placed   Int      @default(0) // pieces placed correctly
-  joinedAt DateTime @default(now())
+  id         String   @id @default(cuid())
+  roomId     String
+  room       Room     @relation(fields: [roomId], references: [id])
+  userId     String
+  user       User     @relation(fields: [userId], references: [id])
+  score      Int      @default(0)
+  placed     Int      @default(0) // pieces placed correctly
+  // Milestone 9: score, placed, bestStreak and badges hold this player's latest
+  // finished game in the room, exactly as the end screen showed it.
+  bestStreak Int      @default(0)
+  badges     String[] @default([]) // badge ids, e.g. "mvp" (packages/shared/src/badges.ts)
+  joinedAt   DateTime @default(now())
 
   @@unique([roomId, userId])
+}
+
+// Milestone 9 (not in the doc): one row per player per finished game, written
+// only at game over. It keeps the profile's history after "Play again" and
+// after a player leaves, and gameId makes the game-over write idempotent.
+model GameResult {
+  id         String   @id @default(cuid())
+  gameId     String // one per game played, made by the game server at start
+  roomId     String
+  room       Room     @relation(fields: [roomId], references: [id])
+  userId     String
+  user       User     @relation(fields: [userId], references: [id])
+  score      Int
+  placed     Int
+  bestStreak Int
+  badges     String[]
+  completed  Boolean // a puzzle finished before any time limit
+  endedAt    DateTime @default(now())
+
+  @@unique([gameId, userId])
+  @@index([userId, endedAt])
 }
 
 // No PuzzleImage table: posters are files in apps/web/public/posters/,

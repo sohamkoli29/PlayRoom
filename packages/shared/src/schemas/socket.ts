@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { badgeIdSchema } from "../badges.ts";
 import { roomCodeSchema, roomStatusSchema } from "./room.ts";
 
 // ---------- Socket token (POST /api/socket-token → game-server handshake) ----------
@@ -117,8 +118,10 @@ export const finalScoreSchema = z.object({
   image: z.string().nullable(),
   score: z.number().int(),
   placed: z.number().int(),
-  /** Reward added to the player's totalPoints for this game (see creditsFor). */
-  credits: z.number().int().nonnegative(),
+  /** Longest streak this game (Milestone 9; 0 in games without streaks). */
+  bestStreak: z.number().int().nonnegative().default(0),
+  /** Badges won this game (Milestone 9). */
+  badges: z.array(badgeIdSchema).default([]),
 });
 export type FinalScoreEntry = z.infer<typeof finalScoreSchema>;
 
@@ -132,5 +135,13 @@ export const gameOverSchema = z.object({
   placedBy: z.array(z.object({ userId: z.string(), placed: z.number().int().nonnegative() })).optional(),
   /** Why the game ended, when it wasn't the normal finish (e.g. the time ran out). */
   reason: z.enum(["completed", "time-up"]).optional(),
+  /** Jigsaw (Milestone 9): the team result for the end screen. */
+  jigsaw: z
+    .object({
+      piecesPlaced: z.number().int().nonnegative(),
+      piecesTotal: z.number().int().positive(),
+      imageUrl: z.string(),
+    })
+    .optional(),
 });
 export type GameOverPayload = z.infer<typeof gameOverSchema>;

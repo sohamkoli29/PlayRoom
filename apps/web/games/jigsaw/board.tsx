@@ -10,6 +10,7 @@ import { useJigsawStore } from "@/store/jigsaw-store";
 import { NodeAnimator } from "./animator";
 import { BoardHud } from "./board-hud";
 import { Glow, HeldOutlines } from "./overlays";
+import { ScorePopups } from "./score-popups";
 import { PieceNode, type PieceHandlers } from "./piece-node";
 import { useHtmlImage } from "./use-html-image";
 import { fitView, zoomAt, type View } from "./viewport";
@@ -392,6 +393,7 @@ export function JigsawBoard({ puzzle, imageSrc, ghostImage, debug = false, net, 
           <Layer ref={overlayRef} listening={false}>
             {net && ready && <HeldOutlines puzzle={puzzle} nodes={nodes} youId={net.youId} />}
             {glow && <Glow key={glow.key} puzzle={puzzle} ids={glow.ids} nodes={nodes} onDone={clearGlow} />}
+            {net && ready && <ScorePopups />}
           </Layer>
         </Stage>
       )}

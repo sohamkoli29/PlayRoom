@@ -12,7 +12,7 @@ import { useJigsawSync } from "./use-jigsaw-sync";
  * from the server's snapshot, drags optimistically and applies the server's
  * moves, snaps and placements as they arrive.
  */
-export default function JigsawGame({ youId, channel }: GameViewProps) {
+export default function JigsawGame({ youId, channel, players }: GameViewProps) {
   const { meta, error, net } = useJigsawSync(channel, youId);
   const puzzle = useJigsawStore((s) => s.puzzle);
 
@@ -30,7 +30,7 @@ export default function JigsawGame({ youId, channel }: GameViewProps) {
       <div className="h-[calc(100dvh-14rem)] min-h-96 min-w-0 xl:flex-1">
         <JigsawBoard puzzle={puzzle} imageSrc={meta.imageUrl} ghostImage={meta.ghostImage} net={net} />
       </div>
-      <JigsawSidebar youId={youId} />
+      <JigsawSidebar youId={youId} players={players} />
     </div>
   );
 }

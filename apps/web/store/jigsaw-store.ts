@@ -1,6 +1,6 @@
 import { create } from "zustand";
 import { Board, type Point, type Puzzle } from "@playroom/jigsaw-core";
-import type { JigsawSeat, JigsawStatePayload } from "@playroom/shared";
+import type { JigsawSeat, JigsawStatePayload, ScoreUpdatePayload } from "@playroom/shared";
 
 /** What a local drop did, so the board can animate it. */
 export type DropResult =
@@ -11,7 +11,12 @@ export type DropResult =
 /** One line in the live "who placed what" feed. */
 export type FeedEntry = { key: number; by: string; kind: "placed" | "joined"; count: number; at: number };
 
+/** A floating "+15" over the board, in the scorer's seat colour. (x, y) is in board units. */
+export type ScorePopup = { key: number; x: number; y: number; points: number; multiplier: number; by: string };
+
 const MAX_FEED = 30;
+/** A big group placement shows at most this many popups at once. */
+const MAX_POPUPS = 40;
 /** piece:placed arrives once per piece; a burst from one drop becomes one feed line. */
 const FEED_MERGE_MS = 400;
 
@@ -36,6 +41,8 @@ type JigsawState = {
   glow: { key: number; ids: number[] } | null;
   /** Multiplayer: the server refused our last grab (the board snaps the piece back). */
   denied: { key: number; pieceId: number; heldBy: string | null } | null;
+  /** Multiplayer: points popups still floating. */
+  popups: ScorePopup[];
 
   /** Single player: a fresh board from the seeded start. */
   load: (puzzle: Puzzle) => void;
@@ -47,8 +54,11 @@ type JigsawState = {
   drop: (pieceId: number, x: number, y: number) => DropResult;
   /** Moves `pieceId`'s group so it is at (x, y) (a remote move, or our own drop). */
   moveGroup: (pieceId: number, x: number, y: number) => void;
-  applySnapped: (groupId: number, pieceIds: number[], x: number, y: number, by: string) => void;
-  applyPlaced: (pieceId: number, by: string) => void;
+  applySnapped: (groupId: number, pieceIds: number[], x: number, y: number, by: string, points?: number) => void;
+  applyPlaced: (pieceId: number, by: string, points?: number, multiplier?: number) => void;
+  /** score:update from the server; the client never works out points itself. */
+  applyScore: (update: ScoreUpdatePayload) => void;
+  removePopup: (key: number) => void;
   setHeld: (pieceId: number, by: string | null) => void;
   setSeats: (seats: JigsawSeat[]) => void;
   clearGlow: () => void;
@@ -61,6 +71,11 @@ function fromBoard(board: Board) {
 }
 
 let feedKey = 0;
+let popupKey = 0;
+function addPopup(popups: ScorePopup[], popup: Omit<ScorePopup, "key">): ScorePopup[] {
+  if (popup.points <= 0) return popups;
+  return [...popups, { ...popup, key: ++popupKey }].slice(-MAX_POPUPS);
+}
 function addFeed(feed: FeedEntry[], by: string, kind: FeedEntry["kind"], count: number): FeedEntry[] {
   const now = Date.now();
   const last = feed.at(-1);
@@ -89,6 +104,7 @@ export const useJigsawStore = create<JigsawState>()((set, get) => ({
   feed: [],
   glow: null,
   denied: null,
+  popups: [],
 
   load: (puzzle) => {
     const board = new Board(puzzle);
@@ -104,6 +120,7 @@ export const useJigsawStore = create<JigsawState>()((set, get) => ({
       feed: [],
       glow: null,
       denied: null,
+      popups: [],
     });
   },
 
@@ -146,21 +163,27 @@ export const useJigsawStore = create<JigsawState>()((set, get) => ({
     set(fromBoard(board));
   },
 
-  applySnapped: (groupId, pieceIds, x, y, by) => {
+  applySnapped: (groupId, pieceIds, x, y, by, points = 0) => {
     const { board } = get();
     if (!board) return;
     board.applyJoin(groupId, pieceIds, { x, y });
+    const anchor = board.puzzle.pieces[groupId];
     set((s) => ({
       ...fromBoard(board),
       feed: addFeed(s.feed, by, "joined", pieceIds.length),
       glow: { key: Date.now(), ids: pieceIds },
+      popups: anchor
+        ? addPopup(s.popups, { x: x + anchor.width / 2, y: y + anchor.height / 2, points, multiplier: 1, by })
+        : s.popups,
     }));
   },
 
-  applyPlaced: (pieceId, by) => {
+  applyPlaced: (pieceId, by, points = 0, multiplier = 1) => {
     const { board } = get();
     if (!board?.has(pieceId) || board.isPlaced(pieceId)) return;
     board.applyPlaced(pieceId);
+    const piece = board.puzzle.pieces[pieceId]!;
+    const popup = { x: piece.x + piece.width / 2, y: piece.y + piece.height / 2, points, multiplier, by };
     set((s) => {
       const glowIds = s.glow && Date.now() - s.glow.key < FEED_MERGE_MS ? [...s.glow.ids, pieceId] : [pieceId];
       return {
@@ -169,9 +192,17 @@ export const useJigsawStore = create<JigsawState>()((set, get) => ({
         feed: addFeed(s.feed, by, "placed", 1),
         seats: s.seats.map((seat) => (seat.userId === by ? { ...seat, placed: seat.placed + 1 } : seat)),
         glow: { key: s.glow?.key && glowIds.length > 1 ? s.glow.key : Date.now(), ids: glowIds },
+        popups: addPopup(s.popups, popup),
       };
     });
   },
+
+  applyScore: ({ userId, score, streak, bestStreak }) =>
+    set((s) => ({
+      seats: s.seats.map((seat) => (seat.userId === userId ? { ...seat, score, streak, bestStreak } : seat)),
+    })),
+
+  removePopup: (key) => set((s) => ({ popups: s.popups.filter((p) => p.key !== key) })),
 
   setHeld: (pieceId, by) =>
     set((s) => {

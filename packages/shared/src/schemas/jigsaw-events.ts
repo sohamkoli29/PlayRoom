@@ -23,6 +23,21 @@ export const SEAT_COLOURS = [
   "#f97316", // orange
 ] as const;
 
+/** Points table (doc: "Game 1: Co-op Jigsaw → Points"). The server alone applies it. */
+export const JIGSAW_POINTS = {
+  placed: 10,
+  edgeBonus: 5,
+  /** Instead of the edge bonus, not as well. */
+  cornerBonus: 15,
+  join: 5,
+  finished: 50,
+} as const;
+/** A streak continues while each placement comes within this long of the player's previous one. */
+export const JIGSAW_STREAK_WINDOW_MS = 30_000;
+/** From this placement in a streak onward, placement points get the multiplier. */
+export const JIGSAW_STREAK_FROM = 3;
+export const JIGSAW_STREAK_MULTIPLIER = 1.5;
+
 const pieceId = z.number().int().nonnegative().max(9_999);
 // Generous bound: nothing legitimate is ever this far off the board.
 const coord = z.number().finite().min(-1e6).max(1e6);
@@ -55,12 +70,20 @@ export const pieceSnappedSchema = z.object({
   x: z.number(),
   y: z.number(),
   by: z.string(),
-  points: z.number().int(),
+  points: z.number().int().nonnegative(),
 });
 export type PieceSnappedPayload = z.infer<typeof pieceSnappedSchema>;
 
-/** A piece is locked in its correct spot. */
-export const piecePlacedSchema = z.object({ pieceId, by: z.string(), points: z.number().int() });
+/**
+ * A piece is locked in its correct spot. `points` went to `by`; `multiplier` is
+ * 1.5 when a streak boosted them (not in the doc).
+ */
+export const piecePlacedSchema = z.object({
+  pieceId,
+  by: z.string(),
+  points: z.number().int().nonnegative(),
+  multiplier: z.number().positive().default(1),
+});
 export type PiecePlacedPayload = z.infer<typeof piecePlacedSchema>;
 
 /** Not in the doc: the server's answer to a piece:grab it refused. */
@@ -84,8 +107,22 @@ export const jigsawSeatSchema = z.object({
   /** Index into SEAT_COLOURS. */
   colour: z.number().int().min(0).max(SEAT_COLOURS.length - 1),
   placed: z.number().int().nonnegative(),
+  // Milestone 9: live scores, so a late joiner or a refresh gets them too.
+  score: z.number().int().nonnegative(),
+  /** Placements in the current streak (0 when none). */
+  streak: z.number().int().nonnegative(),
+  bestStreak: z.number().int().nonnegative(),
 });
 export type JigsawSeat = z.infer<typeof jigsawSeatSchema>;
+
+/** score:update: a player's score or streak changed. */
+export const scoreUpdateSchema = z.object({
+  userId: z.string(),
+  score: z.number().int().nonnegative(),
+  streak: z.number().int().nonnegative(),
+  bestStreak: z.number().int().nonnegative(),
+});
+export type ScoreUpdatePayload = z.infer<typeof scoreUpdateSchema>;
 
 /** Not in the doc: seats changed (someone joined mid-game). */
 export const jigsawSeatsSchema = z.object({ seats: z.array(jigsawSeatSchema) });

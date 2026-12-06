@@ -2,7 +2,10 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { generatePuzzle, type Puzzle } from "@playroom/jigsaw-core";
+import { toast } from "sonner";
 import {
+  JIGSAW_STREAK_FROM,
+  JIGSAW_STREAK_MULTIPLIER,
   JigsawEvents as E,
   jigsawSeatsSchema,
   jigsawStateSchema,
@@ -11,6 +14,7 @@ import {
   pieceMovedSchema,
   piecePlacedSchema,
   pieceSnappedSchema,
+  scoreUpdateSchema,
   type JigsawStatePayload,
 } from "@playroom/shared";
 import type { GameChannel } from "@/games/types";
@@ -77,11 +81,11 @@ export function useJigsawSync(channel: GameChannel, youId: string) {
       }),
       channel.on(E.PieceSnapped, (raw) => {
         const m = pieceSnappedSchema.safeParse(raw);
-        if (m.success) store().applySnapped(m.data.groupId, m.data.pieceIds, m.data.x, m.data.y, m.data.by);
+        if (m.success) store().applySnapped(m.data.groupId, m.data.pieceIds, m.data.x, m.data.y, m.data.by, m.data.points);
       }),
       channel.on(E.PiecePlaced, (raw) => {
         const m = piecePlacedSchema.safeParse(raw);
-        if (m.success) store().applyPlaced(m.data.pieceId, m.data.by);
+        if (m.success) store().applyPlaced(m.data.pieceId, m.data.by, m.data.points, m.data.multiplier);
       }),
       channel.on(E.Held, (raw) => {
         const m = pieceHeldSchema.safeParse(raw);
@@ -91,6 +95,15 @@ export function useJigsawSync(channel: GameChannel, youId: string) {
         const m = pieceGrabDeniedSchema.safeParse(raw);
         if (m.success) store().setDenied(m.data.pieceId, m.data.heldBy);
       }),
+      channel.on(E.ScoreUpdate, (raw) => {
+        const m = scoreUpdateSchema.safeParse(raw);
+        if (!m.success) return;
+        if (m.data.userId === youId) {
+          const before = store().seats.find((s) => s.userId === youId)?.streak ?? 0;
+          announceStreak(before, m.data.streak);
+        }
+        store().applyScore(m.data);
+      }),
       channel.on(E.Seats, (raw) => {
         const m = jigsawSeatsSchema.safeParse(raw);
         if (m.success) store().setSeats(m.data.seats);
@@ -99,7 +112,7 @@ export function useJigsawSync(channel: GameChannel, youId: string) {
     // Ask for the full board: covers a refresh, a late join and a remount.
     void channel.sync();
     return () => offs.forEach((off) => off());
-  }, [channel]);
+  }, [channel, youId]);
 
   const net = useMemo<BoardNet>(
     () => ({
@@ -112,4 +125,15 @@ export function useJigsawSync(channel: GameChannel, youId: string) {
   );
 
   return { meta, error, net };
+}
+
+/** A small toast when your own streak (the ×1.5 bonus) starts or ends. */
+function announceStreak(before: number, after: number) {
+  const was = before >= JIGSAW_STREAK_FROM;
+  const is = after >= JIGSAW_STREAK_FROM;
+  if (!was && is) {
+    toast(`🔥 Streak! Placements now score ×${JIGSAW_STREAK_MULTIPLIER}`, { id: "streak", duration: 2500 });
+  } else if (was && !is) {
+    toast(`Streak over after ${before} placements`, { id: "streak", duration: 2500 });
+  }
 }

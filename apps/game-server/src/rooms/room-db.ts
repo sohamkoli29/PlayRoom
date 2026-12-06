@@ -70,29 +70,58 @@ export async function setHost(roomId: string, hostId: string) {
   await prisma.room.update({ where: { id: roomId }, data: { hostId } });
 }
 
-export type ScoreRow = { userId: string; score: number; placed: number; credits: number };
+export type ScoreRow = { userId: string; score: number; placed: number; bestStreak: number; badges: string[] };
 
 /**
- * Game over, in one transaction: add each in-game score to RoomPlayer.score (the
- * room's running total across "Play again" rounds), add each player's credits
- * (the rank-based reward) to User.totalPoints, free the seats
- * of players who left mid-game, and put the room back in LOBBY for "Play again".
+ * Game over, in one idempotent transaction:
+ * - a GameResult row per player (the guard: a second call for the same gameId
+ *   writes nothing, so a repeated game:over or a retried write can't double-count),
+ * - RoomPlayer gets this game's score, placed, bestStreak and badges,
+ * - User.totalPoints += score,
+ * - seats of players who left mid-game are freed and the room goes back to LOBBY
+ *   for "Play again".
+ * Returns false if this game was already saved.
  */
-export async function saveGameResults(roomId: string, scores: ScoreRow[], leftUserIds: string[]) {
-  await prisma.$transaction([
-    ...scores.flatMap(({ userId, score, placed, credits }) => [
+export async function saveGameResults(
+  game: { gameId: string; roomId: string; completed: boolean },
+  scores: ScoreRow[],
+  leftUserIds: string[],
+): Promise<boolean> {
+  const { gameId, roomId, completed } = game;
+  return prisma.$transaction(async (tx) => {
+    const saved = await tx.gameResult.findFirst({ where: { gameId }, select: { id: true } });
+    if (saved) return false;
+    // A player whose account is gone can't get a row (foreign key); skip them.
+    const users = await tx.user.findMany({
+      where: { id: { in: scores.map((s) => s.userId) } },
+      select: { id: true },
+    });
+    const known = new Set(users.map((u) => u.id));
+    const rows = scores.filter((s) => known.has(s.userId));
+    // The unique (gameId, userId) index backs the check above if two writes race.
+    await tx.gameResult.createMany({
+      data: rows.map(({ userId, score, placed, bestStreak, badges }) => ({
+        gameId,
+        roomId,
+        userId,
+        score,
+        placed,
+        bestStreak,
+        badges,
+        completed,
+      })),
+    });
+    for (const { userId, score, placed, bestStreak, badges } of rows) {
       // updateMany: a seat freed through the web app's leave route is simply skipped.
-      prisma.roomPlayer.updateMany({
-        where: { roomId, userId },
-        data: { score: { increment: score }, placed: { increment: placed } },
-      }),
-      prisma.user.updateMany({ where: { id: userId }, data: { totalPoints: { increment: credits } } }),
-    ]),
-    ...(leftUserIds.length > 0
-      ? [prisma.roomPlayer.deleteMany({ where: { roomId, userId: { in: leftUserIds } } })]
-      : []),
-    prisma.room.update({ where: { id: roomId }, data: { status: "LOBBY" } }),
-  ]);
+      await tx.roomPlayer.updateMany({ where: { roomId, userId }, data: { score, placed, bestStreak, badges } });
+      if (score > 0) await tx.user.update({ where: { id: userId }, data: { totalPoints: { increment: score } } });
+    }
+    if (leftUserIds.length > 0) {
+      await tx.roomPlayer.deleteMany({ where: { roomId, userId: { in: leftUserIds } } });
+    }
+    await tx.room.update({ where: { id: roomId }, data: { status: "LOBBY" } });
+    return true;
+  });
 }
 
 /** Room closed after being empty; seats of mid-game leavers are freed too. */

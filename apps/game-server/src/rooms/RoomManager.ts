@@ -3,7 +3,6 @@ import {
   CHAT_RATE_LIMIT,
   PlatformEvents as E,
   REACTION_RATE_LIMIT,
-  creditsFor,
   gameSettingsSchemas,
   isKnownGameSlug,
   startBlockReason,
@@ -39,6 +38,8 @@ type LivePlayer = MemberRow & {
 
 /** One game being played in a room. */
 type RunningGame = {
+  /** Unique per game played; makes the game-over write idempotent. */
+  id: string;
   module: GameModule;
   ctx: GameContext<unknown>;
   startedAt: number;
@@ -491,6 +492,7 @@ export class RoomManager {
     const roster = new Map<string, { name: string; image: string | null }>();
     for (const p of room.players.values()) roster.set(p.id, { name: p.name, image: p.image });
     const game: RunningGame = {
+      id: randomUUID(),
       module,
       startedAt: Date.now(),
       roster,
@@ -532,20 +534,24 @@ export class RoomManager {
     room.game = null;
     game.module.dispose();
 
-    const credits = creditsFor(scores);
     const results: GameOverPayload = {
       durationSec: Math.round((Date.now() - game.startedAt) / 1000),
       scores: scores.map((s) => {
         const who = game.roster.get(s.userId);
         return {
-          ...s,
+          userId: s.userId,
           name: who?.name ?? "Player",
           image: who?.image ?? null,
-          credits: credits.get(s.userId) ?? 0,
+          // No negative points, ever.
+          score: Math.max(0, s.score),
+          placed: s.placed,
+          bestStreak: s.bestStreak ?? 0,
+          badges: s.badges ?? [],
         };
       }),
       ...(extra?.placedBy ? { placedBy: extra.placedBy } : {}),
       ...(extra?.reason ? { reason: extra.reason } : {}),
+      ...(extra?.jigsaw ? { jigsaw: extra.jigsaw } : {}),
     };
     // Status goes back to LOBBY (not FINISHED) so "Play again" works; FINISHED
     // is only for closed rooms. The results screen shows until the host moves on.
@@ -557,13 +563,16 @@ export class RoomManager {
 
     this.io.to(room.code).emit(E.GameOver, results);
     this.broadcast(room);
-    const rows = results.scores.map(({ userId, score, placed, credits }) => ({
+    // Neon gets exactly what the end screen shows.
+    const rows = results.scores.map(({ userId, score, placed, bestStreak, badges }) => ({
       userId,
       score,
       placed,
-      credits,
+      bestStreak,
+      badges,
     }));
-    this.persist(room, () => saveGameResults(room.id, rows, leftUserIds));
+    const saved = { gameId: game.id, roomId: room.id, completed: results.reason === "completed" };
+    this.persist(room, () => saveGameResults(saved, rows, leftUserIds));
     console.log(`[rooms] ${room.code}: game over after ${results.durationSec}s`);
   }
 

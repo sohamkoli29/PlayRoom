@@ -21,13 +21,15 @@ import {
   type PieceMovedPayload,
   type PiecePlacedPayload,
   type PieceSnappedPayload,
+  type ScoreUpdatePayload,
 } from "@playroom/shared";
 import { RateLimiter } from "../../lib/rate-limit.ts";
 import type { GameContext, GameModule, GameModuleFactory } from "../GameModule.ts";
 import { LockTable } from "./locks.ts";
+import { JigsawScoring } from "./scoring.ts";
 
 type Ctx = GameContext<unknown>;
-type Seat = { userId: string; name: string; colour: number; placed: number };
+type Seat = { userId: string; name: string; colour: number };
 type Clock = {
   now: () => number;
   setTimeout: (fn: () => void, ms: number) => NodeJS.Timeout;
@@ -42,9 +44,8 @@ const realClock: Clock = {
 
 /** How far past the scattered pieces a piece may be dragged, in cells. */
 const PLAY_AREA_MARGIN_CELLS = 2;
-const LOCK_SWEEP_MS = 1_000;
-// Milestone 9 brings the points table; every payload already carries the field.
-const POINTS = 0;
+/** Idle locks and run-out streaks are checked this often. */
+const SWEEP_MS = 1_000;
 
 /**
  * Co-op jigsaw, server-authoritative (doc: "Game 1: Co-op Jigsaw → Multiplayer rules").
@@ -58,6 +59,7 @@ export class JigsawGame implements GameModule<unknown, JigsawStatePayload> {
   private settings: JigsawSettings = jigsawSettingsSchema.parse({});
   private puzzle: Puzzle | null = null;
   private board: Board | null = null;
+  private scoring = new JigsawScoring([]);
   private imageUrl = "";
   private startedAt = 0;
   private endsAt: number | null = null;
@@ -92,11 +94,17 @@ export class JigsawGame implements GameModule<unknown, JigsawStatePayload> {
       cutStyle: this.settings.cutStyle,
     });
     this.board = new Board(this.puzzle);
+    this.scoring = new JigsawScoring(this.puzzle.pieces.map((p) => p.type));
     this.startedAt = this.clock.now();
     for (const player of ctx.players()) this.ensureSeat(player.id, player.name);
 
     this.timers.push(this.clock.setInterval(() => this.flushMoves(ctx), JIGSAW_MOVE_TICK_MS));
-    this.timers.push(this.clock.setInterval(() => this.releaseIdleLocks(ctx), LOCK_SWEEP_MS));
+    this.timers.push(
+      this.clock.setInterval(() => {
+        this.releaseIdleLocks(ctx);
+        this.expireStreaks(ctx);
+      }, SWEEP_MS),
+    );
     if (this.settings.timeLimit !== null) {
       const ms = this.settings.timeLimit * 60_000;
       this.endsAt = this.startedAt + ms;
@@ -136,7 +144,7 @@ export class JigsawGame implements GameModule<unknown, JigsawStatePayload> {
   }
 
   onLeave(ctx: Ctx, userId: string) {
-    // The seat stays: their placed count is still saved at game over.
+    // The seat stays: their score and placed count are still saved at game over.
     this.releaseLocksOf(ctx, userId);
     this.limiter.forget(userId);
   }
@@ -229,6 +237,7 @@ export class JigsawGame implements GameModule<unknown, JigsawStatePayload> {
     const at = this.clamp(x, y);
     // Groups someone else is holding stay out of any join.
     const outcome = board.drop(pieceId, at.x, at.y, (g) => !this.locks.get(g));
+    // Points are decided here, from what the board decided; clients only show them.
     if (outcome.joined) {
       ctx.broadcast(E.PieceSnapped, {
         groupId: outcome.joined.groupId,
@@ -236,34 +245,52 @@ export class JigsawGame implements GameModule<unknown, JigsawStatePayload> {
         x: outcome.joined.at.x,
         y: outcome.joined.at.y,
         by: userId,
-        points: POINTS,
+        points: this.scoring.join(userId),
       } satisfies PieceSnappedPayload);
     }
     if (outcome.placed.length > 0) {
-      const seat = this.seats.get(userId);
-      if (seat) seat.placed += outcome.placed.length;
+      const scored = this.scoring.placement(userId, outcome.placed, this.clock.now());
+      const pointsOf = new Map(scored?.pieces.map((p) => [p.pieceId, p.points]));
       for (const id of outcome.placed) {
-        ctx.broadcast(E.PiecePlaced, { pieceId: id, by: userId, points: POINTS } satisfies PiecePlacedPayload);
+        ctx.broadcast(E.PiecePlaced, {
+          pieceId: id,
+          by: userId,
+          points: pointsOf.get(id) ?? 0,
+          multiplier: scored?.multiplier ?? 1,
+        } satisfies PiecePlacedPayload);
       }
     } else if (!outcome.joined) {
       const final = board.position(pieceId);
       ctx.broadcast(E.PieceMoved, { pieceId, x: final.x, y: final.y, by: userId } satisfies PieceMovedPayload);
     }
+    if (outcome.joined || outcome.placed.length > 0) this.emitScore(ctx, userId);
     this.emitHeld(ctx, lock.pieceId, null);
     if (board.complete) this.finish(ctx, "completed");
   }
 
   private finish(ctx: Ctx, reason: NonNullable<GameOverPayload["reason"]>) {
     if (this.over) return;
+    const completed = reason === "completed";
+    const present = ctx.players().map((p) => p.id).filter((id) => this.seats.has(id));
+    for (const userId of this.scoring.finish(present, completed)) this.emitScore(ctx, userId);
+    const badges = this.scoring.badges(completed);
     const seats = this.seatList();
+    const board = this.board!;
     this.dispose();
     ctx.endGame(
-      seats.map((s) => ({ userId: s.userId, score: POINTS, placed: s.placed })),
+      seats.map((s) => ({
+        userId: s.userId,
+        score: s.score,
+        placed: s.placed,
+        bestStreak: s.bestStreak,
+        badges: badges.get(s.userId) ?? [],
+      })),
       {
         reason,
         placedBy: [...seats]
           .sort((a, b) => b.placed - a.placed)
           .map((s) => ({ userId: s.userId, placed: s.placed })),
+        jigsaw: { piecesPlaced: board.placedCount, piecesTotal: board.size, imageUrl: this.imageUrl },
       },
     );
   }
@@ -297,6 +324,20 @@ export class JigsawGame implements GameModule<unknown, JigsawStatePayload> {
     }
   }
 
+  private expireStreaks(ctx: Ctx) {
+    for (const userId of this.scoring.expireStreaks(this.clock.now())) this.emitScore(ctx, userId);
+  }
+
+  private emitScore(ctx: Ctx, userId: string) {
+    const t = this.scoring.tally(userId);
+    ctx.broadcast(E.ScoreUpdate, {
+      userId,
+      score: t.score,
+      streak: t.streak,
+      bestStreak: t.bestStreak,
+    } satisfies ScoreUpdatePayload);
+  }
+
   private releaseLocksOf(ctx: Ctx, userId: string) {
     this.pendingMoves.delete(userId);
     for (const lock of this.locks.releaseAllOf(userId)) this.emitHeld(ctx, lock.pieceId, null);
@@ -321,12 +362,16 @@ export class JigsawGame implements GameModule<unknown, JigsawStatePayload> {
     const used = new Set([...this.seats.values()].map((s) => s.colour));
     const free = SEAT_COLOURS.findIndex((_, i) => !used.has(i));
     const colour = free >= 0 ? free : this.seats.size % SEAT_COLOURS.length;
-    this.seats.set(userId, { userId, name, colour, placed: 0 });
+    this.seats.set(userId, { userId, name, colour });
     return true;
   }
 
+  /** Seats with each player's live score (jigsaw:init, jigsaw:state and jigsaw:seats). */
   private seatList(): JigsawSeat[] {
-    return [...this.seats.values()].map((s) => ({ ...s }));
+    return [...this.seats.values()].map((s) => {
+      const t = this.scoring.tally(s.userId);
+      return { ...s, placed: t.placed, score: t.score, streak: t.streak, bestStreak: t.bestStreak };
+    });
   }
 }
 

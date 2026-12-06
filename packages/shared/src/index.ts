@@ -2,6 +2,7 @@ export * from "./events.ts";
 export * from "./lobby.ts";
 export * from "./player.ts";
 export * from "./results.ts";
+export * from "./badges.ts";
 export * from "./room-code.ts";
 export * from "./schemas/profile.ts";
 export * from "./posters.ts";

@@ -116,9 +116,15 @@ describe("JigsawGame", () => {
     // Drop the pair on its spot: both are placed by "b".
     game.onEvent(ctx, "b", E.PieceGrab, { pieceId: 0 });
     game.onEvent(ctx, "b", E.PieceDrop, { pieceId: 0, x: p0.x + 5, y: p0.y - 5 });
+    // Piece 0 is a corner (+25), piece 1 an edge (+15); both go to the dropper.
     expect(of(E.PiecePlaced).map((s) => s.payload)).toEqual([
-      expect.objectContaining({ by: "b", points: 0 }),
-      expect.objectContaining({ by: "b", points: 0 }),
+      { pieceId: 1, by: "b", points: 15, multiplier: 1 },
+      { pieceId: 0, by: "b", points: 25, multiplier: 1 },
+    ]);
+    expect(of(E.PieceSnapped).at(-1)!.payload).toMatchObject({ by: "a", points: 5 });
+    expect(of(E.ScoreUpdate).map((s) => s.payload)).toEqual([
+      { userId: "a", score: 5, streak: 0, bestStreak: 0 },
+      { userId: "b", score: 40, streak: 1, bestStreak: 1 },
     ]);
     expect(of(E.Held).filter((s) => (s.payload as { by: string | null }).by === null)).toHaveLength(3);
 
@@ -175,11 +181,23 @@ describe("JigsawGame", () => {
       game.onEvent(ctx, "a", E.PieceDrop, { pieceId: p.id, x: p.x, y: p.y });
     }
     expect(ended()?.extra?.reason).toBe("completed");
+    // 4 corners (25), 6 edges (15), 2 inner (10); the first two drops are
+    // unboosted, the other ten get ×1.5 (Math.round per piece). +50 each at the end.
+    const kinds = puzzle.pieces.map((p) => p.type);
+    const base = { corner: 25, edge: 15, inner: 10 } as const;
+    const placement = kinds.reduce((sum, k, i) => sum + (i < 2 ? base[k] : Math.round(base[k] * 1.5)), 0);
     expect(ended()?.scores).toEqual([
-      { userId: "a", score: 0, placed: 12 },
-      { userId: "b", score: 0, placed: 0 },
+      {
+        userId: "a",
+        score: placement + 50,
+        placed: 12,
+        bestStreak: 12,
+        badges: ["mvp", "edge-master", "speed-demon", "finisher"],
+      },
+      { userId: "b", score: 50, placed: 0, bestStreak: 0, badges: [] },
     ]);
     expect(ended()?.extra?.placedBy?.[0]).toEqual({ userId: "a", placed: 12 });
+    expect(ended()?.extra?.jigsaw).toMatchObject({ piecesPlaced: 12, piecesTotal: 12 });
   });
 
   it("ends the game when the time limit runs out", () => {
@@ -189,5 +207,56 @@ describe("JigsawGame", () => {
     expect(ended()).toBeNull();
     vi.advanceTimersByTime(1_000);
     expect(ended()?.extra?.reason).toBe("time-up");
+    // No completion bonus when the time runs out.
+    expect(ended()?.scores.map((s) => s.score)).toEqual([0, 0]);
+  });
+
+  it("boosts the 3rd placement within 30 s, and ends the streak after 30 s without one", () => {
+    const { game, ctx, puzzle, of } = setup();
+    const place = (id: number) => {
+      const p = puzzle.pieces[id]!;
+      game.onEvent(ctx, "a", E.PieceGrab, { pieceId: id });
+      game.onEvent(ctx, "a", E.PieceDrop, { pieceId: id, x: p.x, y: p.y });
+    };
+    place(0);
+    vi.advanceTimersByTime(29_000);
+    place(1);
+    vi.advanceTimersByTime(30_000);
+    place(2);
+    const placed = of(E.PiecePlaced).map((s) => s.payload as { pieceId: number; points: number; multiplier: number });
+    expect(placed.map((p) => p.multiplier)).toEqual([1, 1, 1.5]);
+    expect(of(E.ScoreUpdate).at(-1)!.payload).toMatchObject({ userId: "a", streak: 3, bestStreak: 3 });
+
+    // 30 s more and a sweep tick: the streak is over, and everyone hears it.
+    vi.advanceTimersByTime(31_000);
+    expect(of(E.ScoreUpdate).at(-1)!.payload).toMatchObject({ userId: "a", streak: 0, bestStreak: 3 });
+    place(3);
+    expect(of(E.PiecePlaced).at(-1)!.payload).toMatchObject({ multiplier: 1 });
+  });
+
+  it("keeps scores in the full state for a refresh or a late join", () => {
+    const { game, ctx, puzzle, sent } = setup();
+    const p = puzzle.pieces[5]!;
+    game.onEvent(ctx, "b", E.PieceGrab, { pieceId: 5 });
+    game.onEvent(ctx, "b", E.PieceDrop, { pieceId: 5, x: p.x, y: p.y });
+    game.onJoin(ctx, "b");
+    const state = sent.at(-1)!.payload as JigsawStatePayload;
+    const kind = p.type;
+    expect(state.seats.find((s) => s.userId === "b")).toMatchObject({
+      placed: 1,
+      score: kind === "corner" ? 25 : kind === "edge" ? 15 : 10,
+      streak: 1,
+      bestStreak: 1,
+    });
+  });
+
+  it("ignores forged score events from a browser", () => {
+    const { game, ctx, sent } = setup();
+    const before = sent.length;
+    game.onEvent(ctx, "a", E.ScoreUpdate, { userId: "a", score: 9999, streak: 99, bestStreak: 99 });
+    game.onEvent(ctx, "a", E.PiecePlaced, { pieceId: 0, by: "a", points: 999 });
+    game.onEvent(ctx, "a", E.PieceSnapped, { groupId: 0, pieceIds: [0, 1], x: 0, y: 0, by: "a", points: 999 });
+    expect(sent.length).toBe(before);
+    expect(game.getState().seats.every((s) => s.score === 0)).toBe(true);
   });
 });

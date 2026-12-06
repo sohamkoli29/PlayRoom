@@ -1,4 +1,4 @@
-import type { GameOverPayload } from "@playroom/shared";
+import type { BadgeId, GameOverPayload } from "@playroom/shared";
 
 // The contract every game implements on the server (doc: "Project folder structure").
 // Platform code (RoomManager) owns rooms, presence and chat; a GameModule owns one
@@ -7,10 +7,17 @@ import type { GameOverPayload } from "@playroom/shared";
 
 export type GamePlayer = { id: string; name: string; image: string | null; online: boolean };
 
-export type FinalScore = { userId: string; score: number; placed: number };
+export type FinalScore = {
+  userId: string;
+  score: number;
+  placed: number;
+  /** Milestone 9: games with streaks and badges fill these in. */
+  bestStreak?: number;
+  badges?: BadgeId[];
+};
 
-/** Optional game-specific fields added to game:over (Milestone 8). */
-export type GameOverExtra = Pick<GameOverPayload, "placedBy" | "reason">;
+/** Optional game-specific fields added to game:over (Milestone 8, jigsaw summary in 9). */
+export type GameOverExtra = Pick<GameOverPayload, "placedBy" | "reason" | "jigsaw">;
 
 /** What the platform gives a running game. */
 export interface GameContext<Settings> {
