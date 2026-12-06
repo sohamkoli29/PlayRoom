@@ -8,9 +8,9 @@ export const TIME_LIMITS_MIN = [10, 20, 30] as const; // null = no limit
 
 /**
  * Slug of the default poster. The poster list itself lives in
- * apps/web/lib/posters.ts; the image files are committed in Milestone 10.
+ * apps/web/lib/posters.ts; the files are in apps/web/public/posters/.
  */
-export const DEFAULT_POSTER_SLUG = "mountain-lake";
+export const DEFAULT_POSTER_SLUG = "city-lagoon";
 
 const posterImageSchema = z.object({
   source: z.literal("poster"),
@@ -51,3 +51,17 @@ export const jigsawSettingsSchema = z.object({
 });
 
 export type JigsawSettings = z.infer<typeof jigsawSettingsSchema>;
+
+/**
+ * Why these settings can't be played yet, or null. Milestone 8 plays classic knobs
+ * on a straight grid with a default poster; the rest arrives in Milestone 10. The
+ * game server refuses to start otherwise, and the lobby greys those options out.
+ */
+export function jigsawUnsupportedReason(settings: JigsawSettings): string | null {
+  if (settings.knobStyle !== "classic") return "Knob shapes other than Classic are coming in Milestone 10";
+  if (settings.knobsPerEdge !== 1) return "Two knobs per edge are coming in Milestone 10";
+  if (settings.cutStyle !== "grid") return "Wavy and random cuts are coming in Milestone 10";
+  if (settings.rotation) return "Piece rotation is coming in Milestone 10";
+  if (settings.image.source !== "poster") return "Photo uploads are coming in Milestone 10";
+  return null;
+}

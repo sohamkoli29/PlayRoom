@@ -31,7 +31,23 @@ export const JigsawEvents = {
   PieceSnapped: "piece:snapped",
   PiecePlaced: "piece:placed",
   ScoreUpdate: "score:update",
+  // Not in the doc's table (Milestone 8):
+  /** server → client: the full board, for a late join, reconnect or refresh. */
+  State: "jigsaw:state",
+  /** server → client: your piece:grab was refused (someone holds it, or it's placed). */
+  GrabDenied: "piece:grab-denied",
+  /** server → room: a group was grabbed or released, so others can show who holds it. */
+  Held: "piece:held",
+  /** server → room: seat colours and placed counts changed (someone joined mid-game). */
+  Seats: "jigsaw:seats",
 } as const;
+
+/** Jigsaw events a client may send; every other jigsaw event is server-only. */
+export const JIGSAW_CLIENT_EVENTS = [
+  JigsawEvents.PieceGrab,
+  JigsawEvents.PieceMove,
+  JigsawEvents.PieceDrop,
+] as const;
 
 export type PlatformEventName = (typeof PlatformEvents)[keyof typeof PlatformEvents];
 export type JigsawEventName = (typeof JigsawEvents)[keyof typeof JigsawEvents];

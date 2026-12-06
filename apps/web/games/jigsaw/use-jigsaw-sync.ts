@@ -1,0 +1,115 @@
+"use client";
+
+import { useEffect, useMemo, useState } from "react";
+import { generatePuzzle, type Puzzle } from "@playroom/jigsaw-core";
+import {
+  JigsawEvents as E,
+  jigsawSeatsSchema,
+  jigsawStateSchema,
+  pieceGrabDeniedSchema,
+  pieceHeldSchema,
+  pieceMovedSchema,
+  piecePlacedSchema,
+  pieceSnappedSchema,
+  type JigsawStatePayload,
+} from "@playroom/shared";
+import type { GameChannel } from "@/games/types";
+import { useJigsawStore } from "@/store/jigsaw-store";
+import type { BoardNet } from "./board";
+
+export type JigsawMeta = Pick<JigsawStatePayload, "imageUrl" | "ghostImage">;
+
+function puzzleKey(s: Pick<JigsawStatePayload, "seed" | "pieceCount" | "imageWidth" | "imageHeight" | "knobStyle" | "knobsPerEdge" | "cutStyle">) {
+  return [s.seed, s.pieceCount, s.imageWidth, s.imageHeight, s.knobStyle, s.knobsPerEdge, s.cutStyle].join(":");
+}
+
+/**
+ * Wires the jigsaw store to the game server: rebuilds the board from each
+ * jigsaw:init / jigsaw:state (seed + server positions) and applies every
+ * server decision. Every payload is checked with the shared Zod schemas.
+ */
+export function useJigsawSync(channel: GameChannel, youId: string) {
+  const [meta, setMeta] = useState<JigsawMeta | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    let cached: { key: string; puzzle: Puzzle } | null = null;
+    const store = () => useJigsawStore.getState();
+
+    const onState = (raw: unknown) => {
+      const parsed = jigsawStateSchema.safeParse(raw);
+      if (!parsed.success) return;
+      const state = parsed.data;
+      const key = puzzleKey(state);
+      if (cached?.key !== key) {
+        try {
+          // Every client cuts the same pieces from the same seed and inputs.
+          const puzzle = generatePuzzle({
+            seed: state.seed,
+            imageWidth: state.imageWidth,
+            imageHeight: state.imageHeight,
+            pieceCount: state.pieceCount,
+            knobStyle: state.knobStyle,
+            knobsPerEdge: state.knobsPerEdge,
+            cutStyle: state.cutStyle,
+          });
+          if (puzzle.cols !== state.cols || puzzle.rows !== state.rows) {
+            setError("This puzzle doesn't match the game server's. Refresh the page to try again.");
+            return;
+          }
+          cached = { key, puzzle };
+        } catch (e) {
+          setError(e instanceof Error ? e.message : "Couldn't cut this puzzle");
+          return;
+        }
+      }
+      store().hydrate(cached.puzzle, state);
+      setMeta({ imageUrl: state.imageUrl, ghostImage: state.ghostImage });
+      setError(null);
+    };
+
+    const offs = [
+      channel.on(E.Init, onState),
+      channel.on(E.State, onState),
+      channel.on(E.PieceMoved, (raw) => {
+        const m = pieceMovedSchema.safeParse(raw);
+        if (m.success) store().moveGroup(m.data.pieceId, m.data.x, m.data.y);
+      }),
+      channel.on(E.PieceSnapped, (raw) => {
+        const m = pieceSnappedSchema.safeParse(raw);
+        if (m.success) store().applySnapped(m.data.groupId, m.data.pieceIds, m.data.x, m.data.y, m.data.by);
+      }),
+      channel.on(E.PiecePlaced, (raw) => {
+        const m = piecePlacedSchema.safeParse(raw);
+        if (m.success) store().applyPlaced(m.data.pieceId, m.data.by);
+      }),
+      channel.on(E.Held, (raw) => {
+        const m = pieceHeldSchema.safeParse(raw);
+        if (m.success) store().setHeld(m.data.pieceId, m.data.by);
+      }),
+      channel.on(E.GrabDenied, (raw) => {
+        const m = pieceGrabDeniedSchema.safeParse(raw);
+        if (m.success) store().setDenied(m.data.pieceId, m.data.heldBy);
+      }),
+      channel.on(E.Seats, (raw) => {
+        const m = jigsawSeatsSchema.safeParse(raw);
+        if (m.success) store().setSeats(m.data.seats);
+      }),
+    ];
+    // Ask for the full board: covers a refresh, a late join and a remount.
+    void channel.sync();
+    return () => offs.forEach((off) => off());
+  }, [channel]);
+
+  const net = useMemo<BoardNet>(
+    () => ({
+      youId,
+      grab: (pieceId) => channel.send(E.PieceGrab, { pieceId }),
+      move: (pieceId, x, y) => channel.send(E.PieceMove, { pieceId, x, y }),
+      drop: (pieceId, x, y) => channel.send(E.PieceDrop, { pieceId, x, y }),
+    }),
+    [channel, youId],
+  );
+
+  return { meta, error, net };
+}

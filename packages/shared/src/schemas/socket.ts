@@ -82,6 +82,8 @@ export const roomStateSchema = z.object({
    * else null. The host's "Play again" (game:again) clears it.
    */
   results: z.lazy(() => gameOverSchema).nullable(),
+  /** A one-off lobby message, e.g. the game server restarted mid-game (Milestone 8). */
+  notice: z.string().nullable(),
 });
 export type RoomState = z.infer<typeof roomStateSchema>;
 
@@ -123,5 +125,12 @@ export type FinalScoreEntry = z.infer<typeof finalScoreSchema>;
 export const gameOverSchema = z.object({
   scores: z.array(finalScoreSchema),
   durationSec: z.number().int().nonnegative(),
+  /**
+   * Jigsaw (Milestone 8): pieces each player placed, most first. Optional because
+   * other games don't place anything.
+   */
+  placedBy: z.array(z.object({ userId: z.string(), placed: z.number().int().nonnegative() })).optional(),
+  /** Why the game ended, when it wasn't the normal finish (e.g. the time ran out). */
+  reason: z.enum(["completed", "time-up"]).optional(),
 });
 export type GameOverPayload = z.infer<typeof gameOverSchema>;

@@ -33,6 +33,8 @@ function formatDuration(totalSec: number) {
 export function ResultsScreen({ results, youId, isHost, presentIds, onPlayAgain, onLeave }: Props) {
   const [pending, setPending] = useState(false);
   const ranked = rankScores(results.scores);
+  // Games that place pieces (the jigsaw) also show each player's count.
+  const showPlaced = results.placedBy !== undefined;
 
   async function playAgain() {
     setPending(true);
@@ -48,6 +50,8 @@ export function ResultsScreen({ results, youId, isHost, presentIds, onPlayAgain,
           <Trophy className="size-6 text-amber-500" /> Results
         </CardTitle>
         <CardDescription>
+          {results.reason === "time-up" && "Time's up! "}
+          {results.reason === "completed" && "Puzzle complete! "}
           Game time {formatDuration(results.durationSec)}. Credits go to each player&apos;s total
           points: 1st {CREDIT_REWARDS.first}, 2nd {CREDIT_REWARDS.second}, 3rd {CREDIT_REWARDS.third}, everyone
           else who scored {CREDIT_REWARDS.played}.
@@ -76,6 +80,11 @@ export function ResultsScreen({ results, youId, isHost, presentIds, onPlayAgain,
                   {entry.userId === youId && <span className="text-muted-foreground"> (you)</span>}
                 </span>
                 {!presentIds.has(entry.userId) && <Badge variant="outline">Left</Badge>}
+                {showPlaced && (
+                  <span className="text-right text-sm text-muted-foreground tabular-nums">
+                    {entry.placed} placed
+                  </span>
+                )}
                 <span className="text-right">
                   <span className="block font-mono text-xl font-bold tabular-nums">{entry.score}</span>
                   <span className="block text-xs font-medium text-emerald-600 dark:text-emerald-400">

@@ -13,7 +13,7 @@ import {
   type RoomState,
   type RoomStatusValue,
 } from "@playroom/shared";
-import type { FinalScore, GameContext, GameModule } from "../games/GameModule.ts";
+import type { FinalScore, GameContext, GameModule, GameOverExtra } from "../games/GameModule.ts";
 import { getGameModuleFactory } from "../games/registry.ts";
 import { RateLimiter } from "../lib/rate-limit.ts";
 import type { AppServer, AppSocket } from "../types.ts";
@@ -21,6 +21,7 @@ import {
   findMember,
   loadRoom,
   markFinished,
+  markLobby,
   markPlaying,
   removeMember,
   saveGameResults,
@@ -60,6 +61,8 @@ type LiveRoom = {
   game: RunningGame | null;
   /** Last game's results, shown until the host presses "Play again". */
   results: GameOverPayload | null;
+  /** A one-off message for the lobby, e.g. "the game server restarted". Cleared on start. */
+  notice: string | null;
   /**
    * Players who left while a game was running. Their seat row stays in Neon until
    * game over, so their score can still be saved; then the seat is freed.
@@ -75,6 +78,8 @@ type Options = { playerGraceMs: number; emptyRoomCloseMs: number };
 type Joined = { room: LiveRoom; player: LivePlayer };
 
 const OK: AckResponse = { ok: true };
+const SERVER_RESTARTED_NOTICE =
+  "The game server restarted, so the game in progress was lost. The host can start a new one.";
 const PERSIST_ATTEMPTS = 3;
 const fail = (error: string): AckResponse => ({ ok: false, error });
 
@@ -138,6 +143,8 @@ export class RoomManager {
     const player = room?.players.get(socket.data.userId);
     if (!room || !player || !player.sockets.delete(socket.id)) return;
     if (player.sockets.size === 0) {
+      // Let go of anything they were holding now, not after the reconnect window.
+      this.runGame(room, (game) => game.module.onDisconnect?.(game.ctx, player.id));
       player.offlineTimer = stopTimer(player.offlineTimer);
       player.offlineTimer = setTimeout(
         () => this.removePlayer(room, player.id),
@@ -192,6 +199,9 @@ export class RoomManager {
     if (blocked) return fail(blocked);
     const createGame = getGameModuleFactory(room.gameSlug);
     if (!createGame) return fail("This game can't be played yet");
+    const module = createGame();
+    const unplayable = module.validateSettings?.(room.settings) ?? null;
+    if (unplayable) return fail(unplayable);
 
     room.starting = true;
     try {
@@ -205,8 +215,9 @@ export class RoomManager {
     }
     room.status = "PLAYING";
     room.results = null;
+    room.notice = null;
     for (const p of room.players.values()) p.ready = false;
-    room.game = this.createGame(room, createGame());
+    room.game = this.createGame(room, module);
     this.broadcast(room);
     this.runGame(room, (game) => game.module.onInit(game.ctx));
     return OK;
@@ -220,6 +231,7 @@ export class RoomManager {
     if (room.hostId !== player.id) return fail("Only the host can start another round");
     if (room.status !== "LOBBY") return fail("The game is still running");
     room.results = null;
+    room.notice = null;
     for (const p of room.players.values()) p.ready = false;
     this.broadcast(room);
     return OK;
@@ -310,6 +322,10 @@ export class RoomManager {
     if (!row) return "missing";
     if (row.status === "FINISHED") return "finished";
 
+    // PLAYING in Neon but not in memory: this server restarted mid-game. Live game
+    // state is never saved (no per-move DB writes), so the game is lost and the
+    // room goes back to the lobby with a notice.
+    const restarted = row.status === "PLAYING";
     const schema = isKnownGameSlug(row.game.slug) ? gameSettingsSchemas[row.game.slug] : null;
     const parsedSettings = schema?.safeParse(row.settings);
     const room: LiveRoom = {
@@ -317,7 +333,7 @@ export class RoomManager {
       code: row.code,
       gameSlug: row.game.slug,
       minPlayers: row.game.minPlayers,
-      status: row.status,
+      status: restarted ? "LOBBY" : row.status,
       hostId: row.hostId,
       settings: parsedSettings?.success
         ? parsedSettings.data
@@ -327,6 +343,7 @@ export class RoomManager {
       starting: false,
       game: null,
       results: null,
+      notice: restarted ? SERVER_RESTARTED_NOTICE : null,
       leftMidGame: new Set(),
       dbQueue: Promise.resolve(),
       chatLimiter: new RateLimiter(CHAT_RATE_LIMIT.messages, CHAT_RATE_LIMIT.windowMs),
@@ -336,6 +353,10 @@ export class RoomManager {
     // (e.g. their tab was closed while the server was asleep) loses the seat.
     for (const member of row.players) this.addPlayer(room, member);
     this.rooms.set(code, room);
+    if (restarted) {
+      this.persist(room, () => markLobby(room.id));
+      console.log(`[rooms] ${code}: was mid-game when the server restarted, back to lobby`);
+    }
     if (room.players.size === 0) this.startEmptyTimer(room);
     console.log(`[rooms] ${code}: loaded with ${room.players.size} seat(s)`);
     return room;
@@ -462,6 +483,7 @@ export class RoomManager {
       players,
       settings: room.settings,
       results: room.results,
+      notice: room.notice,
     };
   }
 
@@ -479,13 +501,16 @@ export class RoomManager {
           [...room.players.values()]
             .sort((a, b) => a.joinedAt.getTime() - b.joinedAt.getTime())
             .map((p) => ({ id: p.id, name: p.name, image: p.image, online: p.sockets.size > 0 })),
-        broadcast: (event, payload) => this.emitRaw(room.code, event, payload),
+        broadcast: (event, payload, options) => {
+          const except = options?.except ? [...(room.players.get(options.except)?.sockets ?? [])] : [];
+          this.emitRaw(room.code, event, payload, { except, volatile: options?.volatile ?? false });
+        },
         sendTo: (userId, event, payload) => {
           for (const socketId of room.players.get(userId)?.sockets ?? []) {
             this.emitRaw(socketId, event, payload);
           }
         },
-        endGame: (scores) => this.finishGame(room, game, scores),
+        endGame: (scores, extra) => this.finishGame(room, game, scores, extra),
       },
     };
     return game;
@@ -502,7 +527,7 @@ export class RoomManager {
   }
 
   /** Game over: results to everyone, back to LOBBY, one DB transaction. */
-  private finishGame(room: LiveRoom, game: RunningGame, scores: FinalScore[]) {
+  private finishGame(room: LiveRoom, game: RunningGame, scores: FinalScore[], extra?: GameOverExtra) {
     if (room.game !== game) return;
     room.game = null;
     game.module.dispose();
@@ -519,6 +544,8 @@ export class RoomManager {
           credits: credits.get(s.userId) ?? 0,
         };
       }),
+      ...(extra?.placedBy ? { placedBy: extra.placedBy } : {}),
+      ...(extra?.reason ? { reason: extra.reason } : {}),
     };
     // Status goes back to LOBBY (not FINISHED) so "Play again" works; FINISHED
     // is only for closed rooms. The results screen shows until the host moves on.
@@ -541,8 +568,16 @@ export class RoomManager {
   }
 
   /** Game modules use their own event names, outside the typed platform map. */
-  private emitRaw(target: string, event: string, payload: unknown) {
-    (this.io.to(target) as unknown as { emit(e: string, p: unknown): boolean }).emit(event, payload);
+  private emitRaw(
+    target: string,
+    event: string,
+    payload: unknown,
+    options: { except?: string[]; volatile?: boolean } = {},
+  ) {
+    let to = this.io.to(target);
+    if (options.except && options.except.length > 0) to = to.except(options.except);
+    if (options.volatile) to = to.volatile;
+    (to as unknown as { emit(e: string, p: unknown): boolean }).emit(event, payload);
   }
 
   private broadcast(room: LiveRoom) {

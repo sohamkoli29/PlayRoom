@@ -14,6 +14,9 @@
     "typecheck": {
       "dependsOn": ["^db:generate", "db:generate"]
     },
+    "test": {
+      "dependsOn": ["^db:generate"]
+    },
     "lint": {
       "dependsOn": ["^db:generate", "db:generate"]
     },

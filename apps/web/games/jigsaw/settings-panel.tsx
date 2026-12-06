@@ -8,6 +8,7 @@ import {
   PIECE_COUNTS,
   TIME_LIMITS_MIN,
   jigsawSettingsSchema,
+  posterOrDefault,
   type JigsawSettings,
 } from "@playroom/shared";
 import { Label } from "@/components/ui/label";
@@ -40,7 +41,8 @@ export function JigsawSettingsPanel({ settings, disabled, onChange }: Props) {
     <div className="flex flex-col gap-4">
       <div className="flex items-center gap-3 rounded-lg border border-dashed p-3 text-sm text-muted-foreground">
         <ImageIcon className="size-5 shrink-0" />
-        Poster picker comes in Milestone 10
+        {posterOrDefault(current.image.source === "poster" ? current.image.slug : undefined).title} poster. The poster
+        picker and photo uploads are coming in Milestone 10.
       </div>
 
       <Field label="Pieces">
@@ -78,8 +80,9 @@ export function JigsawSettingsPanel({ settings, disabled, onChange }: Props) {
             </SelectTrigger>
             <SelectContent>
               {KNOB_STYLES.map((style) => (
-                <SelectItem key={style} value={style}>
+                <SelectItem key={style} value={style} disabled={style !== "classic"}>
                   {KNOB_LABELS[style]}
+                  {style !== "classic" && <Soon />}
                 </SelectItem>
               ))}
             </SelectContent>
@@ -100,7 +103,9 @@ export function JigsawSettingsPanel({ settings, disabled, onChange }: Props) {
             </SelectTrigger>
             <SelectContent>
               <SelectItem value="1">1 per edge</SelectItem>
-              <SelectItem value="2">2 per edge</SelectItem>
+              <SelectItem value="2" disabled>
+                2 per edge <Soon />
+              </SelectItem>
             </SelectContent>
           </Select>
         )}
@@ -119,8 +124,9 @@ export function JigsawSettingsPanel({ settings, disabled, onChange }: Props) {
             </SelectTrigger>
             <SelectContent>
               {CUT_STYLES.map((style) => (
-                <SelectItem key={style} value={style}>
+                <SelectItem key={style} value={style} disabled={style !== "grid"}>
                   {CUT_LABELS[style]}
+                  {style !== "grid" && <Soon />}
                 </SelectItem>
               ))}
             </SelectContent>
@@ -150,13 +156,14 @@ export function JigsawSettingsPanel({ settings, disabled, onChange }: Props) {
         )}
       </Field>
 
-      <Field label="Rotate pieces (90° steps)">
+      <Field label="Rotate pieces (90° steps)" hint="Coming in Milestone 10">
         {(id) => (
           <Switch
             id={id}
             checked={current.rotation}
             onCheckedChange={(checked) => set({ rotation: checked })}
-            disabled={disabled}
+            // Only so a room saved with rotation on can switch it off.
+            disabled={disabled || !current.rotation}
           />
         )}
       </Field>
@@ -175,14 +182,28 @@ export function JigsawSettingsPanel({ settings, disabled, onChange }: Props) {
   );
 }
 
-function Field({ label, children }: { label: string; children: (id: string) => ReactNode }) {
+function Field({
+  label,
+  hint,
+  children,
+}: {
+  label: string;
+  hint?: string;
+  children: (id: string) => ReactNode;
+}) {
   const id = useId();
   return (
     <div className="flex items-center justify-between gap-4">
-      <Label htmlFor={id} className="font-normal text-muted-foreground">
+      <Label htmlFor={id} className="flex flex-col items-start gap-0.5 font-normal text-muted-foreground">
         {label}
+        {hint && <span className="text-xs">{hint}</span>}
       </Label>
       {children(id)}
     </div>
   );
+}
+
+/** Marks an option that can't be picked yet. */
+function Soon() {
+  return <span className="ml-auto pl-2 text-xs text-muted-foreground">Coming in Milestone 10</span>;
 }

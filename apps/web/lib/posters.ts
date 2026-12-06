@@ -1,19 +1,3 @@
-import { DEFAULT_POSTER_SLUG } from "@playroom/shared";
-
-// Default puzzle posters, served by Vercel from public/posters/ (no database).
-// The image files and the rest of the list are added in Milestone 10.
-export type Poster = { slug: string; title: string; file: string; width: number; height: number };
-
-export const POSTERS: readonly Poster[] = [
-  {
-    slug: DEFAULT_POSTER_SLUG,
-    title: "Mountain Lake",
-    file: "/posters/mountain-lake.jpg",
-    width: 1600,
-    height: 1200,
-  },
-];
-
-export function getPoster(slug: string): Poster | undefined {
-  return POSTERS.find((poster) => poster.slug === slug);
-}
+// The poster manifest moved to @playroom/shared in Milestone 8 so the game server
+// knows each image's size. The image files stay in public/posters/.
+export { POSTERS, getPoster, posterOrDefault, type Poster } from "@playroom/shared";

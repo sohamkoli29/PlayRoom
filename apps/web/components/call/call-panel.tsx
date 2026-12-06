@@ -32,9 +32,9 @@ export function LobbyCall() {
 }
 
 /** Game view: a collapsible strip beside the board (desktop) or above it (mobile). */
-export function GameCallStrip() {
+export function GameCallStrip({ defaultOpen = true }: { defaultOpen?: boolean }) {
   const phase = useCallStore((s) => s.phase);
-  const [open, setOpen] = useState(true);
+  const [open, setOpen] = useState(defaultOpen);
   const { join } = useCall();
   return (
     <aside className={cn("flex flex-col gap-3 lg:w-60 lg:shrink-0", !open && "lg:w-auto")}>

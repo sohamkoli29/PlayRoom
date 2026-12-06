@@ -60,6 +60,11 @@ export async function markPlaying(roomId: string, settings: Record<string, unkno
   });
 }
 
+/** Back to the lobby without results: the game server restarted mid-game. */
+export async function markLobby(roomId: string) {
+  await prisma.room.updateMany({ where: { id: roomId, status: "PLAYING" }, data: { status: "LOBBY" } });
+}
+
 /** Host handover on its own: a player who leaves mid-game keeps their seat row until game over. */
 export async function setHost(roomId: string, hostId: string) {
   await prisma.room.update({ where: { id: roomId }, data: { hostId } });

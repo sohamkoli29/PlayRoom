@@ -134,6 +134,7 @@ How the call works:
 | `pnpm build` | Production builds: web (`.next`) and game server (`apps/game-server/dist`) |
 | `pnpm typecheck` | `tsc --noEmit` across the workspace |
 | `pnpm lint` | ESLint across the workspace |
+| `pnpm test` | Vitest unit tests (packages/jigsaw-core) |
 | `pnpm db:generate` | Regenerate the Prisma client (also runs after `pnpm install` and before dev/build/typecheck) |
 | `pnpm db:push` | Sync `packages/db/prisma/schema.prisma` to Neon |
 | `pnpm db:seed` | Insert the default games (idempotent) |

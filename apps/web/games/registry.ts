@@ -12,6 +12,11 @@ const registry: Record<string, ComponentType<GameViewProps>> = {
     ssr: false,
     loading: GameLoading,
   }),
+  // Milestone 7: single-player board only; Milestone 8 wires it to the game server.
+  jigsaw: dynamic(() => import("./jigsaw/jigsaw-game"), {
+    ssr: false,
+    loading: GameLoading,
+  }),
 };
 
 export function hasGameView(slug: string): boolean {
