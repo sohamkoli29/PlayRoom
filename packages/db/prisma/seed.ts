@@ -43,6 +43,7 @@ const games = [
     maxPlayers: 8,
     enabled: false,
   },
+  // pnpm new-game: games go above this line
 ];
 
 async function main() {

@@ -2,8 +2,16 @@ import { PrismaPg } from "@prisma/adapter-pg";
 import { PrismaClient } from "./generated/prisma/client.ts";
 
 function createClient() {
-  // Runtime uses Neon's pooled connection string.
-  const adapter = new PrismaPg({ connectionString: process.env.DATABASE_URL });
+  // Runtime uses Neon's pooled connection string. Nothing connects until the first
+  // query, and idle connections close after 10 s so Neon can scale to zero
+  // (it suspends after 5 minutes with no open connection).
+  const adapter = new PrismaPg({
+    connectionString: process.env.DATABASE_URL,
+    max: 5,
+    idleTimeoutMillis: 10_000,
+    // A suspended Neon compute takes a few seconds to wake.
+    connectionTimeoutMillis: 15_000,
+  });
   return new PrismaClient({
     adapter,
     // Neon scales to zero; waking it can take a few seconds, longer than

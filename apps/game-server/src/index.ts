@@ -16,8 +16,10 @@ const app = express();
 app.disable("x-powered-by");
 app.use(cors({ origin: env.clientOrigins }));
 
-// Render's health check and the landing page's warm-up ping hit this.
+// Render's health check, UptimeRobot (every 5 min) and the landing page's warm-up
+// ping hit this. It must never touch Prisma/Neon, or Neon could never scale to zero.
 app.get("/health", (_req, res) => {
+  res.set("Cache-Control", "no-store");
   res.json({ ok: true, uptime: Math.round(process.uptime()) });
 });
 
@@ -50,7 +52,7 @@ io.use(socketAuth(env.GAME_SERVER_SECRET));
 io.on("connection", (socket) => registerPlatformHandlers(socket, rooms));
 
 httpServer.listen(env.PORT, () => {
-  console.log(`[game-server] listening on http://localhost:${env.PORT}`);
+  console.log(`[game-server] listening on port ${env.PORT}`);
   console.log(`[game-server] allowing origins: ${env.clientOrigins.join(", ")}`);
 });
 

@@ -17,6 +17,7 @@ const registry: Record<string, ComponentType<GameViewProps>> = {
     ssr: false,
     loading: GameLoading,
   }),
+  // pnpm new-game: entries go above this line
 };
 
 export function hasGameView(slug: string): boolean {

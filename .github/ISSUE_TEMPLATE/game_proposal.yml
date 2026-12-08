@@ -1,0 +1,89 @@
+name: Game proposal
+description: Pitch a new game for PlayRoom before you build it.
+title: "game: "
+labels: ["game-proposal"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Proposing first saves work: we can check it fits the platform (see [Adding a game](../blob/main/docs/ADDING_A_GAME.md))
+        before you start. Please propose an original game, not a copy of an existing commercial one.
+  - type: input
+    id: name
+    attributes:
+      label: Game name
+      placeholder: Word Chain
+    validations:
+      required: true
+  - type: input
+    id: slug
+    attributes:
+      label: Proposed slug
+      description: Lowercase letters, digits and hyphens (used in URLs and event names).
+      placeholder: word-chain
+    validations:
+      required: true
+  - type: textarea
+    id: pitch
+    attributes:
+      label: How it plays
+      description: The rules in a few sentences. How does a round start, what do players do, how does it end?
+    validations:
+      required: true
+  - type: input
+    id: players
+    attributes:
+      label: Players (min–max)
+      placeholder: 2–8
+    validations:
+      required: true
+  - type: dropdown
+    id: mode
+    attributes:
+      label: Mode
+      options:
+        - Co-op
+        - Competitive
+        - Team vs team
+        - Mixed
+    validations:
+      required: true
+  - type: textarea
+    id: scoring
+    attributes:
+      label: Scoring
+      description: How does the server decide points? (Clients never send scores.)
+    validations:
+      required: true
+  - type: textarea
+    id: events
+    attributes:
+      label: Inputs and events
+      description: What does a player send (e.g. "word-chain:guess { word }") and what does the server broadcast?
+  - type: textarea
+    id: settings
+    attributes:
+      label: Host settings
+      description: Optional settings with their defaults. Note that the lobby doesn't have a settings slot for new games yet.
+  - type: checkboxes
+    id: rules
+    attributes:
+      label: Fits the platform rules
+      options:
+        - label: Works with server-authoritative state and scoring
+          required: true
+        - label: Needs no per-move database writes
+          required: true
+        - label: Needs no paid service
+          required: true
+        - label: Playable on a phone-sized screen (or I've explained why not)
+  - type: dropdown
+    id: building
+    attributes:
+      label: Will you build it?
+      options:
+        - Yes, I'll open a PR
+        - I'd like help
+        - Just an idea
+    validations:
+      required: true

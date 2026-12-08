@@ -1,0 +1,49 @@
+name: Feature request
+description: Suggest a platform improvement (rooms, lobby, dock, results, profile, developer tooling).
+title: "feat: "
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: For a new game, use the **Game proposal** form instead.
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      options:
+        - Sign-in or profile
+        - Catalogue or rooms
+        - Lobby
+        - Video, audio or chat (the dock)
+        - Results screen or points
+        - Game plug-in API (for game developers)
+        - Developer tooling or docs
+        - Something else
+    validations:
+      required: true
+  - type: textarea
+    id: problem
+    attributes:
+      label: What problem does it solve?
+      description: Who runs into it, and when?
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: What would you like?
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives you considered
+  - type: checkboxes
+    id: rules
+    attributes:
+      label: Platform rules
+      options:
+        - label: Stays on free tiers (no paid service or credit card)
+          required: true
+        - label: Adds no per-move database writes
+          required: true

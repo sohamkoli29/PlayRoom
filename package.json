@@ -12,6 +12,7 @@
     "lint": "turbo run lint",
     "test": "turbo run test",
     "posters:prepare": "node scripts/prepare-posters.mjs",
+    "new-game": "node scripts/new-game.mjs",
     "db:generate": "pnpm --filter @playroom/db db:generate",
     "db:push": "pnpm --filter @playroom/db db:push",
     "db:seed": "pnpm --filter @playroom/db db:seed",

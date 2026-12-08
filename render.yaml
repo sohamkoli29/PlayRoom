@@ -5,11 +5,16 @@ services:
     name: playroom-game-server
     runtime: node
     plan: free
+    # Same region as Neon (ap-southeast-1) and the Vercel functions (sin1).
+    # Render can't change a service's region after it's created.
+    region: singapore
     # Commands run from the repo root, so pnpm sees the workspace, the lockfile and
     # packages/* (db, shared), which the server bundles in.
     buildCommand: corepack enable && pnpm install --frozen-lockfile && pnpm turbo run build --filter=@playroom/game-server
     startCommand: cd apps/game-server && node dist/index.js
+    # /health never touches the database, so Neon can still scale to zero.
     healthCheckPath: /health
+    # No PORT here: Render sets it (10000) and src/env.ts reads it.
     # Only redeploy when the server or the packages it uses change.
     buildFilter:
       paths:
@@ -23,7 +28,8 @@ services:
         - turbo.json
         - render.yaml
     envVars:
-      # Build settings (not secrets).
+      # Build settings (not secrets). Node 22 LTS, matching .nvmrc and "engines";
+      # Render resolves "22" to the newest 22.x release.
       - key: NODE_VERSION
         value: "22"
       # Render's own install step would use its built-in pnpm; corepack in the
@@ -35,6 +41,7 @@ services:
         sync: false
       - key: DATABASE_URL
         sync: false
+      # Comma-separated: https://<your-app>.vercel.app,http://localhost:3000
       - key: CLIENT_ORIGIN
         sync: false
       # Milestone 10: checks and deletes temporary gallery photos.

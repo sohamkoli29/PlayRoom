@@ -15,4 +15,5 @@ export const GAME_BADGES: Record<string, string> = {
 /** One-line rules shown in the lobby's Settings card for games with no settings. */
 export const GAME_RULES: Record<string, string> = {
   "click-race": "No settings. A 30-second round: every tap is a point, up to 15 taps a second.",
+  // pnpm new-game: rules go above this line
 };

@@ -1,6 +1,7 @@
 import type { GameModuleFactory } from "./GameModule.ts";
 import { createClickRace } from "./click-race/ClickRaceGame.ts";
 import { createJigsaw } from "./jigsaw/JigsawGame.ts";
+// pnpm new-game: imports go above this line
 
 /**
  * Game.slug → GameModule factory. Adding a game means a new folder in games/
@@ -9,6 +10,7 @@ import { createJigsaw } from "./jigsaw/JigsawGame.ts";
 const registry: Record<string, GameModuleFactory> = {
   "click-race": createClickRace,
   jigsaw: createJigsaw,
+  // pnpm new-game: entries go above this line
 };
 
 export function getGameModuleFactory(slug: string): GameModuleFactory | null {

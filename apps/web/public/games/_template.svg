@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 240">
+  <rect width="400" height="240" fill="#e0e7ff"/>
+  <rect x="24" y="24" width="352" height="192" rx="16" fill="none" stroke="#6366f1" stroke-width="4" stroke-dasharray="12 10"/>
+  <text x="200" y="128" font-family="Arial, sans-serif" font-size="32" font-weight="700" fill="#3730a3" text-anchor="middle">Template Game</text>
+  <text x="200" y="162" font-family="Arial, sans-serif" font-size="16" fill="#4f46e5" text-anchor="middle">Replace this thumbnail (400 x 240)</text>
+</svg>

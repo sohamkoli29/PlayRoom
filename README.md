@@ -1,63 +1,95 @@
 # PlayRoom
 
-A free, web-based multiplayer games site. Friends sign in with Google, pick a game, create or join a room by a 6-character code, and play together live with webcam and mic. The first game is a co-op jigsaw puzzle.
+PlayRoom is a free, browser-based games night for small groups of friends. Everyone signs in with Google, picks a game, creates or joins a room with a 6-character code, and plays together live with webcam, mic and chat. The first game is a co-op jigsaw puzzle; new games plug in through one interface.
+
+<!-- Screenshot placeholder: add docs/images/screenshot.png (a room mid-game, about 1600 x 900) and replace this comment with:
+![A PlayRoom room mid-game](docs/images/screenshot.png) -->
+> _Screenshot coming soon._
+
+## Features
+
+- **Google sign-in** with a profile page: display name, total points and recent games.
+- **Rooms by code**: create a room, share the 6-character code or an invite link, rejoin the same seat within 60 seconds after a refresh or dropped connection.
+- **Lobby**: player list with ready toggles, host-only settings and Start, live updates for everyone.
+- **Video, audio and chat** in one floating dock: Audio & Cam and Chat panels you can pin, drag and resize, with emoji reactions and keyboard shortcuts.
+- **Server-authoritative games**: the game server holds the state, decides every point and saves results once at game over.
+- **Co-op Jigsaw**: built-in posters or a temporary photo upload, five knob shapes, three cut styles, rotation, streaks and badges.
+- **Pluggable games**: `pnpm new-game` scaffolds a working game in every package (see [Adding a game](docs/ADDING_A_GAME.md)).
+- **Free tier only**: Vercel, Render, Neon, LiveKit Cloud and Cloudinary free plans.
+
+## Stack
+
+| Part | Technology | Hosted on |
+| --- | --- | --- |
+| Web app | Next.js 16 (App Router), React 19, TypeScript, Tailwind CSS, shadcn/ui, Zustand | Vercel |
+| Auth | Auth.js v5 (Google provider, Prisma adapter, JWT sessions) | Vercel |
+| Game server | Node 22, Express, Socket.IO | Render |
+| Database | Neon Postgres via Prisma 7 | Neon |
+| Video and audio | LiveKit (`livekit-client`, `@livekit/components-react`) | LiveKit Cloud |
+| Puzzle board | Konva (`react-konva`) | |
+| Temporary uploads | Cloudinary (deleted at game end) | Cloudinary |
+| Shared contracts | Zod schemas in `packages/shared` | |
+| Monorepo | pnpm workspaces + Turborepo | |
 
 ## Monorepo layout
 
 ```text
 apps/
-  web/            Next.js (App Router) + Tailwind + shadcn/ui → Vercel
-  game-server/    Node + Express + Socket.IO (live rooms, lobby, chat) → Render
+  web/            Next.js app: pages, API routes, lobby, dock, game views (apps/web/games/)
+  game-server/    Express + Socket.IO: rooms, lobby, chat, game modules (src/games/)
 packages/
-  db/             Prisma schema, seed script and shared Prisma client
-  shared/         Socket.IO event names, Zod schemas, shared types
-  jigsaw-core/    Seeded puzzle piece generator (Milestone 7)
+  shared/         Socket event names, Zod schemas, shared types (src/games/ for new games)
+  db/             Prisma schema, seed script and Prisma client
+  jigsaw-core/    Seeded jigsaw piece generator used by both apps
+scripts/          new-game, prepare-posters, generate-sounds
+docs/             Architecture, adding a game, milestone reports
 ```
 
-pnpm workspaces + Turborepo. Workspace packages ship TypeScript source that the apps compile directly.
+Workspace packages ship TypeScript source that the apps compile directly.
 
-## Prerequisites
+## Quick start (local)
 
-- Node.js 22 (pinned in `.nvmrc` and `engines`)
-- pnpm via corepack: `corepack enable`
-- A Neon Postgres project (free tier)
+You need Node.js 22 (`.nvmrc`) and pnpm via corepack. Commands are for PowerShell; they work the same in bash.
 
-## Local setup (PowerShell)
+```powershell
+corepack enable
+pnpm install
+Copy-Item apps/web/.env.example apps/web/.env.local
+Copy-Item apps/game-server/.env.example apps/game-server/.env
+```
 
-1. Install dependencies:
+Fill in the two env files. Contributors: ask the maintainer for development keys and never commit them (only the `.env.example` files are tracked). Maintainers: the account setup is described below and in [DEPLOY.md](DEPLOY.md). Then:
 
-   ```powershell
-   pnpm install
-   ```
+```powershell
+pnpm db:push
+pnpm db:seed
+pnpm dev
+```
 
-2. Create the env files from the examples:
+- Web: http://localhost:3000 (catalogue at http://localhost:3000/games)
+- Game server health: http://localhost:4000/health
 
-   ```powershell
-   Copy-Item apps/web/.env.example apps/web/.env.local
-   Copy-Item apps/game-server/.env.example apps/game-server/.env
-   ```
+The minimum to sign in and open rooms is `DATABASE_URL`, `DIRECT_URL`, the three `AUTH_*` values and a matching `GAME_SERVER_SECRET` in both files. Video needs the LiveKit values; photo uploads need the Cloudinary values. Without them the rest still works.
 
-3. In `apps/web/.env.local`, set `DATABASE_URL` (Neon **pooled** connection string, host contains `-pooler`) and `DIRECT_URL` (Neon **direct** connection string). The Prisma CLI in `packages/db` reads these from `apps/web/.env.local`, so they only live in one place for local dev. Other variables can stay as placeholders until their milestone.
+## Documentation
 
-4. Set up Google sign-in (see [Google OAuth setup](#google-oauth-setup) below) and put `AUTH_SECRET`, `AUTH_GOOGLE_ID` and `AUTH_GOOGLE_SECRET` in `apps/web/.env.local`.
+| Doc | What it covers |
+| --- | --- |
+| [CONTRIBUTING.md](CONTRIBUTING.md) | Setup, branches, commits, PR rules, hard rules, review |
+| [docs/ADDING_A_GAME.md](docs/ADDING_A_GAME.md) | Step-by-step guide to building a new game |
+| [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | System diagram, monorepo map, room data flow, where state lives |
+| [AGENTS.md](AGENTS.md) | Rules for AI coding assistants (also read by `CLAUDE.md`) |
+| [DEPLOY.md](DEPLOY.md) | Deploying to Vercel and Render |
+| [SECURITY.md](SECURITY.md) | Reporting a vulnerability privately |
+| [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md) | Contributor Covenant |
 
-5. Create the tables and seed the game catalogue:
+## Detailed setup (maintainers)
 
-   ```powershell
-   pnpm db:push
-   pnpm db:seed
-   ```
+### Database
 
-6. Run the web app and game server together:
+In `apps/web/.env.local`, set `DATABASE_URL` (Neon **pooled** connection string, host contains `-pooler`) and `DIRECT_URL` (Neon **direct** connection string). The Prisma CLI in `packages/db` reads these from `apps/web/.env.local`, so they only live in one place for local dev. `pnpm db:push` creates the tables and `pnpm db:seed` adds the game catalogue (idempotent).
 
-   ```powershell
-   pnpm dev
-   ```
-
-   - Web: http://localhost:3000 (catalogue at http://localhost:3000/games)
-   - Game server health: http://localhost:4000/health
-
-   `pnpm dev` starts both apps together through Turborepo. The game server needs `GAME_SERVER_SECRET`, `DATABASE_URL` and `CLIENT_ORIGIN` in `apps/game-server/.env`, and the web app needs the same `GAME_SERVER_SECRET` plus `NEXT_PUBLIC_GAME_SERVER_URL` in `apps/web/.env.local`.
+`pnpm dev` starts both apps together through Turborepo. The game server needs `GAME_SERVER_SECRET`, `DATABASE_URL` and `CLIENT_ORIGIN` in `apps/game-server/.env`, and the web app needs the same `GAME_SERVER_SECRET` plus `NEXT_PUBLIC_GAME_SERVER_URL` in `apps/web/.env.local`.
 
 ## Google OAuth setup
 
@@ -188,6 +220,7 @@ Also in Milestone 11: game sounds (mute with the speaker button next to **Leave*
 | `pnpm db:seed` | Insert the default games (idempotent) |
 | `pnpm db:studio` | Open Prisma Studio |
 | `pnpm posters:prepare` | Resize `apps/web/posters-src/` into the built-in posters and regenerate the manifest |
+| `pnpm new-game <slug> "<Name>"` | Scaffold a new game from the templates (see [docs/ADDING_A_GAME.md](docs/ADDING_A_GAME.md)); add `--dry-run` to preview |
 
 ## Deploying
 

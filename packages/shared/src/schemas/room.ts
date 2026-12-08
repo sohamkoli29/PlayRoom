@@ -2,6 +2,7 @@ import { z } from "zod";
 import { ROOM_CODE_LENGTH, isValidRoomCode, normalizeRoomCode } from "../room-code.ts";
 import { clickRaceSettingsSchema } from "./click-race.ts";
 import { jigsawSettingsSchema } from "./jigsaw.ts";
+// pnpm new-game: imports go above this line
 
 /** Accepts "k7qx4m" or " K7Q-X4M " and normalises to "K7QX4M". */
 export const roomCodeSchema = z
@@ -18,6 +19,7 @@ export const gameSlugSchema = z.string().trim().min(1).max(40);
 export const gameSettingsSchemas = {
   jigsaw: jigsawSettingsSchema,
   "click-race": clickRaceSettingsSchema,
+  // pnpm new-game: entries go above this line
 } as const satisfies Record<string, z.ZodType>;
 
 export type KnownGameSlug = keyof typeof gameSettingsSchemas;

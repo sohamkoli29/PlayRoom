@@ -1,0 +1,69 @@
+name: Bug report
+description: Something in PlayRoom doesn't work as it should.
+title: "bug: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting! Please **don't post keys, tokens, passwords, cookies or room links of private games** here.
+        Security problems go through [SECURITY.md](../blob/main/SECURITY.md), not an issue.
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      options:
+        - Sign-in or profile
+        - Catalogue or rooms (create, join, invite link)
+        - Lobby (ready, start, settings)
+        - Video, audio or chat (the dock)
+        - Results screen or points
+        - Co-op Jigsaw
+        - Another game
+        - Something else
+    validations:
+      required: true
+  - type: input
+    id: game
+    attributes:
+      label: Game (if any)
+      placeholder: jigsaw
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened?
+      description: What did you see, and what did you expect instead?
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Create a room for ...
+        2. Second player joins with ...
+        3. ...
+    validations:
+      required: true
+  - type: input
+    id: environment
+    attributes:
+      label: Browser and device
+      placeholder: Chrome 131 on Windows 11 / Safari on iPhone 15
+    validations:
+      required: true
+  - type: dropdown
+    id: where
+    attributes:
+      label: Where did it happen?
+      options:
+        - The live site
+        - Local development (pnpm dev)
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Screenshots, console errors or server logs
+      description: Remove any secrets, emails or tokens first.
+      render: text

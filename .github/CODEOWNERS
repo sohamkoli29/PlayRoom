@@ -1,0 +1,49 @@
+# CODEOWNERS: who is asked to review changes to each path.
+# Later rules win, so the catch-all comes first.
+# Docs: https://docs.github.com/repositories/managing-your-repositorys-settings-and-features/customizing-your-repository/about-code-owners
+
+# Everything not listed below
+*                                   @sohamkoli29
+
+# Platform: web app
+/apps/web/app/                      @sohamkoli29
+/apps/web/components/               @sohamkoli29
+/apps/web/lib/                      @sohamkoli29
+/apps/web/store/                    @sohamkoli29
+/apps/web/proxy.ts                  @sohamkoli29
+/apps/web/auth.config.ts            @sohamkoli29
+/apps/web/games/registry.ts         @sohamkoli29
+/apps/web/games/catalog.ts          @sohamkoli29
+/apps/web/games/types.ts            @sohamkoli29
+
+# Platform: game server
+/apps/game-server/src/rooms/        @sohamkoli29
+/apps/game-server/src/handlers/     @sohamkoli29
+/apps/game-server/src/cleanup/      @sohamkoli29
+/apps/game-server/src/lib/          @sohamkoli29
+/apps/game-server/src/auth.ts       @sohamkoli29
+/apps/game-server/src/index.ts      @sohamkoli29
+/apps/game-server/src/env.ts        @sohamkoli29
+/apps/game-server/src/games/GameModule.ts  @sohamkoli29
+/apps/game-server/src/games/registry.ts    @sohamkoli29
+
+# Shared contracts, database, tooling and deploy config
+/packages/shared/                   @sohamkoli29
+/packages/db/                       @sohamkoli29
+/scripts/                           @sohamkoli29
+/.github/                           @sohamkoli29
+/render.yaml                        @sohamkoli29
+/apps/web/vercel.json               @sohamkoli29
+/AGENTS.md                          @sohamkoli29
+/CLAUDE.md                          @sohamkoli29
+
+# Existing games
+/apps/web/games/jigsaw/             @sohamkoli29
+/apps/game-server/src/games/jigsaw/ @sohamkoli29
+/packages/jigsaw-core/              @sohamkoli29
+
+# Game folders: add the game's author as an owner when a game is merged, e.g.
+# /packages/shared/src/games/word-chain/       @sohamkoli29 @friend-github-login
+# /apps/game-server/src/games/word-chain/      @sohamkoli29 @friend-github-login
+# /apps/game-server/test/word-chain.test.ts    @sohamkoli29 @friend-github-login
+# /apps/web/games/word-chain/                  @sohamkoli29 @friend-github-login
