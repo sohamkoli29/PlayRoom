@@ -14,6 +14,7 @@
     "posters:prepare": "node scripts/prepare-posters.mjs",
     "new-game": "node scripts/new-game.mjs",
     "check:budgets": "node scripts/check-game-budgets.mjs",
+    "ci:check": "turbo run typecheck lint test build && node scripts/check-game-budgets.mjs",
     "db:generate": "pnpm --filter @playroom/db db:generate",
     "db:push": "pnpm --filter @playroom/db db:push",
     "db:seed": "pnpm --filter @playroom/db db:seed",

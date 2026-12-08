@@ -14,6 +14,9 @@ services:
     startCommand: cd apps/game-server && node dist/index.js
     # /health never touches the database, so Neon can still scale to zero.
     healthCheckPath: /health
+    # Deploy a push to main only after its GitHub checks (CI, Secret scan) pass.
+    # Same as Settings → Auto-Deploy → "After CI Checks Pass" in the dashboard.
+    autoDeployTrigger: checksPass
     # No PORT here: Render sets it (10000) and src/env.ts reads it.
     # Only redeploy when the server or the packages it uses change.
     buildFilter:

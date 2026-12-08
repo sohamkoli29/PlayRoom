@@ -1,0 +1,51 @@
+# Weekly dependency updates. Minor and patch npm updates arrive together in one PR;
+# major updates come one PR each so they can be reviewed on their own.
+# At most 5 Dependabot version-update PRs are open at once (4 npm + 1 Actions).
+# Commit prefixes keep the PR titles Conventional ("chore(deps): …", "ci(deps): …"),
+# so they pass the "PR title" check.
+version: 2
+updates:
+  - package-ecosystem: npm
+    # pnpm workspace root: covers apps/* and packages/* through pnpm-lock.yaml.
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+    open-pull-requests-limit: 4
+    commit-message:
+      prefix: chore
+      prefix-development: chore
+      include: scope
+    groups:
+      npm-minor-and-patch:
+        update-types: [minor, patch]
+    ignore:
+      # Pinned on purpose (see the version notes in the project's milestone reports):
+      # typescript-eslint and eslint-config-next need TypeScript < 6.1.
+      - dependency-name: typescript
+        update-types: ["version-update:semver-minor", "version-update:semver-major"]
+      # ESLint 10 isn't supported by eslint-config-next yet.
+      - dependency-name: eslint
+        update-types: ["version-update:semver-major"]
+      # Prisma 8 is a separate migration.
+      - dependency-name: prisma
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "@prisma/*"
+        update-types: ["version-update:semver-major"]
+      # Types must match the Node 22 runtime in .nvmrc.
+      - dependency-name: "@types/node"
+        update-types: ["version-update:semver-major"]
+
+  - package-ecosystem: github-actions
+    # The workflows, plus the shared setup action they use.
+    directories: ["/", "/.github/actions/*"]
+    schedule:
+      interval: weekly
+      day: monday
+    open-pull-requests-limit: 1
+    commit-message:
+      prefix: ci
+      include: scope
+    groups:
+      github-actions:
+        patterns: ["*"]

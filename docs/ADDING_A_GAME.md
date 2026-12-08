@@ -294,7 +294,7 @@ To keep the board usable with the floating bubble:
 
 ## Performance budget for new games
 
-PlayRoom runs on free tiers and on friends' phones, so every game stays inside these limits. `pnpm check:budgets` checks the client and asset limits, and the **Game budgets** GitHub Actions workflow (`.github/workflows/game-budgets.yml`) runs it on every pull request; a PR over budget fails.
+PlayRoom runs on free tiers and on friends' phones, so every game stays inside these limits. `pnpm check:budgets` checks the client and asset limits, and the **Game budgets** job of the CI workflow (`.github/workflows/ci.yml`) runs it on every pull request; a PR over budget fails.
 
 | Area | Budget | Checked by |
 | --- | --- | --- |

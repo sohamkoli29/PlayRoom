@@ -60,7 +60,7 @@ Checklist for game code:
 
 ## Performance budget for new games
 
-Stay inside these limits; `pnpm check:budgets` and the **Game budgets** CI workflow fail the PR otherwise. Details: [docs/ADDING_A_GAME.md](docs/ADDING_A_GAME.md#performance-budget-for-new-games).
+Stay inside these limits; `pnpm check:budgets` and the **Game budgets** CI check fail the PR otherwise. Details: [docs/ADDING_A_GAME.md](docs/ADDING_A_GAME.md#performance-budget-for-new-games).
 
 - **Client:** load the game only through its lazy entry in `apps/web/games/registry.ts`. The game's own JS (its folder plus npm packages the platform doesn't already ship) stays under **300 KB gzipped**. Never import a game folder from platform code.
 - **Assets:** under **5 MB per game** in total, in `apps/web/public/games/<slug>/` plus the thumbnail. Images are compressed WebP or JPEG (SVG for drawings), each under **500 KB**, posters included. Sounds are short OGG or MP3, each under **100 KB**. No video files.
@@ -88,6 +88,8 @@ pnpm test
 pnpm build
 pnpm check:budgets
 ```
+
+`pnpm ci:check` runs all five in one go, the same checks the CI workflow runs on every PR (see "CI and deployments" in [CONTRIBUTING.md](CONTRIBUTING.md)). PR titles must be Conventional Commits too (`feat(<slug>): …`, `game(<slug>): …`); a CI check enforces it.
 
 Then do the two-browser manual test in [docs/ADDING_A_GAME.md](docs/ADDING_A_GAME.md#two-browser-manual-test) for anything players see. If a check can't run (for example no dev keys), say exactly which one and why; don't claim it passed.
 

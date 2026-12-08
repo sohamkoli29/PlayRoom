@@ -1,5 +1,8 @@
 # PlayRoom
 
+[![CI](https://github.com/sohamkoli29/PlayRoom/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/sohamkoli29/PlayRoom/actions/workflows/ci.yml)
+[![Secret scan](https://github.com/sohamkoli29/PlayRoom/actions/workflows/secret-scan.yml/badge.svg?branch=main)](https://github.com/sohamkoli29/PlayRoom/actions/workflows/secret-scan.yml)
+
 PlayRoom is a free, browser-based games night for small groups of friends. Everyone signs in with Google, picks a game, creates or joins a room with a 6-character code, and plays together live with webcam, mic and chat. The first game is a co-op jigsaw puzzle; new games plug in through one interface.
 
 <!-- Screenshot placeholder: add docs/images/screenshot.png (a room mid-game, about 1600 x 900) and replace this comment with:
@@ -221,11 +224,12 @@ Also in Milestone 11: game sounds (mute with the speaker button next to **Leave*
 | `pnpm db:studio` | Open Prisma Studio |
 | `pnpm posters:prepare` | Resize `apps/web/posters-src/` into the built-in posters and regenerate the manifest |
 | `pnpm check:budgets` | Check every game's client JS and asset sizes against the performance budget (also runs in CI) |
+| `pnpm ci:check` | Run what CI runs on a PR: typecheck, lint, test, build and the game budgets (see "CI and deployments" in [CONTRIBUTING.md](CONTRIBUTING.md)) |
 | `pnpm new-game <slug> "<Name>"` | Scaffold a new game from the templates (see [docs/ADDING_A_GAME.md](docs/ADDING_A_GAME.md)); add `--dry-run` to preview |
 
 ## Deploying
 
-See [DEPLOY.md](DEPLOY.md): Vercel for `apps/web`, Render (`render.yaml`) for the game server.
+See [DEPLOY.md](DEPLOY.md): Vercel for `apps/web`, Render (`render.yaml`) for the game server. Both deploy from GitHub on a merge to `main`; GitHub Actions only checks code and never deploys (see "CI and deployments" in [CONTRIBUTING.md](CONTRIBUTING.md)).
 
 ## Environment variables
 

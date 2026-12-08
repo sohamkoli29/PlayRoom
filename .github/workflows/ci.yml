@@ -1,0 +1,194 @@
+# Checks every pull request and every push to main. Each check is its own job,
+# so a failing PR shows exactly what broke. "CI result" writes the summary and
+# is the one check branch protection needs.
+#
+# Needs no secrets, database or accounts: the build runs without any env vars
+# (no .env files exist in CI). Deploys are not here: Vercel and Render deploy
+# from GitHub themselves.
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+# A new push to a PR cancels that PR's older run. Runs on main are never cancelled.
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  COREPACK_ENABLE_DOWNLOAD_PROMPT: "0"
+  NEXT_TELEMETRY_DISABLED: "1"
+  TURBO_TELEMETRY_DISABLED: "1"
+
+jobs:
+  typecheck:
+    name: Typecheck
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/setup
+      - name: Cache Turborepo
+        uses: actions/cache@v6
+        with:
+          path: .turbo/cache
+          key: turbo-${{ runner.os }}-${{ github.job }}-${{ github.sha }}
+          restore-keys: turbo-${{ runner.os }}-${{ github.job }}-
+      - name: Generate Prisma client
+        run: pnpm db:generate
+      - name: Typecheck
+        run: pnpm typecheck
+
+  lint:
+    name: Lint
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/setup
+      - name: Cache Turborepo
+        uses: actions/cache@v6
+        with:
+          path: .turbo/cache
+          key: turbo-${{ runner.os }}-${{ github.job }}-${{ github.sha }}
+          restore-keys: turbo-${{ runner.os }}-${{ github.job }}-
+      - name: Generate Prisma client
+        run: pnpm db:generate
+      - name: Lint
+        run: pnpm lint
+
+  test:
+    name: Test
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/setup
+      - name: Cache Turborepo
+        uses: actions/cache@v6
+        with:
+          path: .turbo/cache
+          key: turbo-${{ runner.os }}-${{ github.job }}-${{ github.sha }}
+          restore-keys: turbo-${{ runner.os }}-${{ github.job }}-
+      - name: Generate Prisma client
+        run: pnpm db:generate
+      - name: Test (Vitest)
+        run: pnpm test
+
+  build:
+    name: Build
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/setup
+      - name: Cache Turborepo
+        uses: actions/cache@v6
+        with:
+          path: .turbo/cache
+          key: turbo-${{ runner.os }}-${{ github.job }}-${{ github.sha }}
+          restore-keys: turbo-${{ runner.os }}-${{ github.job }}-
+      - name: Cache Next.js build cache
+        uses: actions/cache@v6
+        with:
+          path: apps/web/.next/cache
+          key: next-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}-${{ github.sha }}
+          restore-keys: next-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}-
+      - name: Generate Prisma client
+        run: pnpm db:generate
+      - name: Build game server
+        run: pnpm turbo run build --filter=@playroom/game-server
+      - name: Build web app
+        run: pnpm turbo run build --filter=@playroom/web
+
+  budgets:
+    # Client JS under 300 KB gzipped, assets under 5 MB, no oversized images,
+    # sounds or video, no platform imports of a game (scripts/check-game-budgets.mjs).
+    name: Game budgets
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/setup
+      - name: Check game budgets
+        run: pnpm check:budgets
+
+  docker:
+    # Milestone 12 adds apps/game-server/Dockerfile (Oracle VM, arm64). Until then
+    # this job only notes that there is nothing to build.
+    name: Docker (arm64)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - name: Look for apps/game-server/Dockerfile
+        id: dockerfile
+        run: |
+          if [ -f apps/game-server/Dockerfile ]; then
+            echo "exists=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "exists=false" >> "$GITHUB_OUTPUT"
+            echo "No apps/game-server/Dockerfile yet (Milestone 12): nothing to build." >> "$GITHUB_STEP_SUMMARY"
+          fi
+      - if: steps.dockerfile.outputs.exists == 'true'
+        uses: docker/setup-qemu-action@v4
+      - if: steps.dockerfile.outputs.exists == 'true'
+        uses: docker/setup-buildx-action@v4
+      - name: Build the game-server image for linux/arm64 (no push)
+        if: steps.dockerfile.outputs.exists == 'true'
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          file: apps/game-server/Dockerfile
+          platforms: linux/arm64
+          push: false
+
+  result:
+    # The single required check: fails if any job above failed or was cancelled.
+    name: CI result
+    if: always()
+    needs: [typecheck, lint, test, build, budgets, docker]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Summary
+        env:
+          NEEDS: ${{ toJSON(needs) }}
+        run: |
+          {
+            echo "## CI result"
+            echo
+            echo "| Check | Result |"
+            echo "| --- | --- |"
+          } >> "$GITHUB_STEP_SUMMARY"
+          failed=0
+          for job in typecheck lint test build budgets docker; do
+            case "$job" in
+              typecheck) label="Typecheck" ;;
+              lint) label="Lint" ;;
+              test) label="Test (Vitest)" ;;
+              build) label="Build (web + game server)" ;;
+              budgets) label="Game budgets" ;;
+              docker) label="Docker (arm64)" ;;
+            esac
+            result=$(jq -r --arg job "$job" '.[$job].result' <<< "$NEEDS")
+            case "$result" in
+              success) icon="✅ passed" ;;
+              skipped) icon="⏭️ skipped" ;;
+              cancelled) icon="⚪ cancelled"; failed=1 ;;
+              *) icon="❌ failed"; failed=1 ;;
+            esac
+            echo "| $label | $icon |" >> "$GITHUB_STEP_SUMMARY"
+          done
+          if [ "$failed" -ne 0 ]; then
+            {
+              echo
+              echo "Open the failed job above to see its log. Run \`pnpm ci:check\` to reproduce it locally."
+            } >> "$GITHUB_STEP_SUMMARY"
+            exit 1
+          fi

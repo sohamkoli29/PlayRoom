@@ -1,0 +1,48 @@
+# Checks that the PR title is a Conventional Commit, because squash merges use it
+# as the commit message on main: `type(scope): summary` or `type: summary`.
+# Types: feat, fix, docs, game, test, refactor, perf, style, build, ci, chore, revert.
+name: PR title
+
+on:
+  pull_request:
+    # "synchronize" re-runs it on new pushes, so the required check exists for every commit.
+    types: [opened, edited, reopened, synchronize]
+
+permissions: {}
+
+concurrency:
+  group: pr-title-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  title:
+    name: PR title
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Check the title follows Conventional Commits
+        env:
+          # Passed through env, never pasted into the script, so a title can't inject shell.
+          TITLE: ${{ github.event.pull_request.title }}
+        run: |
+          pattern='^(feat|fix|docs|game|test|refactor|perf|style|build|ci|chore|revert)(\([A-Za-z0-9._/-]+\))?!?: [^ ].*$'
+          if [[ "$TITLE" =~ $pattern ]]; then
+            echo "PR title OK: $TITLE"
+            exit 0
+          fi
+          {
+            echo "## PR title doesn't follow Conventional Commits"
+            echo
+            echo "Got: \`$TITLE\`"
+            echo
+            echo "Use \`type(scope): summary\` or \`type: summary\`, for example:"
+            echo
+            echo "- \`feat(lobby): add per-game settings slot\`"
+            echo "- \`fix(dock): keep the bubble clear of the scoreboard\`"
+            echo "- \`game(word-chain): add round timer\`"
+            echo "- \`docs: explain branch names\`"
+            echo
+            echo "Types: feat, fix, docs, game, test, refactor, perf, style, build, ci, chore, revert. See CONTRIBUTING.md."
+          } >> "$GITHUB_STEP_SUMMARY"
+          echo "::error title=PR title::'$TITLE' is not a Conventional Commit title, e.g. 'feat(lobby): add settings slot'. See CONTRIBUTING.md."
+          exit 1

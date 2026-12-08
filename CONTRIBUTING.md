@@ -54,7 +54,9 @@ docs(contributing): explain branch names
 test(jigsaw): cover streak multiplier edge cases
 ```
 
-Common types: `feat`, `fix`, `docs`, `test`, `refactor`, `chore`. Use the game slug or the area (`auth`, `rooms`, `lobby`, `dock`, `game-server`, `db`) as the scope.
+Common types: `feat`, `fix`, `docs`, `game`, `test`, `refactor`, `chore` (also accepted: `perf`, `style`, `build`, `ci`, `revert`). Use the game slug or the area (`auth`, `rooms`, `lobby`, `dock`, `game-server`, `db`) as the scope.
+
+**The PR title follows the same format**, because PRs are squash-merged and the title becomes the commit on `main`. A CI check fails the PR until the title fits, for example `game(word-chain): add Word Chain` or `fix(dock): keep the bubble clear of the scoreboard`.
 
 ## Pull requests
 
@@ -69,7 +71,7 @@ Common types: `feat`, `fix`, `docs`, `test`, `refactor`, `chore`. Use the game s
   pnpm check:budgets
   ```
 
-  `pnpm check:budgets` enforces the [performance budget for games](docs/ADDING_A_GAME.md#performance-budget-for-new-games); the same check runs in CI on every PR.
+  Or run all five at once with `pnpm ci:check`. `pnpm check:budgets` enforces the [performance budget for games](docs/ADDING_A_GAME.md#performance-budget-for-new-games). The same checks run in CI on every PR (see [CI and deployments](#ci-and-deployments)).
 
 - **UI changes include screenshots or a short video**, on desktop and on a phone-sized screen.
 - Fill in the PR template checklist. Link the issue if there is one.
@@ -95,6 +97,44 @@ These are not style preferences. A PR that breaks one is not merged.
 - Game events are prefixed with the game slug (`word-chain:guess`).
 - Put pure game logic (scoring, rules) in functions or classes you can test with Vitest without a socket.
 - ESLint is the formatter of record; `pnpm lint` must be clean.
+
+## CI and deployments
+
+GitHub Actions checks code; it never deploys and needs no secrets. Vercel and Render deploy straight from GitHub.
+
+### What runs on a PR
+
+| Check | Workflow | What it does |
+| --- | --- | --- |
+| **Typecheck** | `ci.yml` | `pnpm typecheck` (`tsc --noEmit` in every package, after `prisma generate`) |
+| **Lint** | `ci.yml` | `pnpm lint` (ESLint) |
+| **Test** | `ci.yml` | `pnpm test` (Vitest) |
+| **Build** | `ci.yml` | Builds the game server (tsup) and the web app (`next build`) |
+| **Game budgets** | `ci.yml` | `pnpm check:budgets`: client JS, asset sizes, no platform imports of a game |
+| **Docker (arm64)** | `ci.yml` | Builds `apps/game-server/Dockerfile` for linux/arm64 without pushing; does nothing until that file exists (Milestone 12) |
+| **CI result** | `ci.yml` | Lists what passed in the run's summary; fails if any check above failed |
+| **Gitleaks** | `secret-scan.yml` | Fails if any commit adds a key, token or password (also runs on every push) |
+| **PR title** | `pr-title.yml` | Fails unless the title is a Conventional Commit (see [Commits](#commits)) |
+
+`ci.yml` and `secret-scan.yml` also run on every push to `main`. A new push to a PR cancels that PR's older CI run. The build runs with no `.env` files at all, so code must not need a real database or real keys at build time. Dependabot opens dependency PRs on Mondays: minor and patch npm updates in one grouped PR, majors one by one, GitHub Actions in one PR.
+
+When a check fails, open it from the PR's **Checks** tab: each job has its own log, and the **CI result** summary shows which ones broke.
+
+### Preview deployments
+
+Vercel builds every PR and posts a **preview URL** as a comment and in the PR's deployments. Use it to look at UI changes and attach screenshots. Previews talk to the production game server only if their URL is allowed in its `CLIENT_ORIGIN`, which preview URLs usually aren't, so live rooms may not connect there; test live play locally. The game server (Render) has no per-PR previews.
+
+### Merging to main
+
+Merging to `main` deploys production: Vercel redeploys the web app and Render redeploys the game server (Render only when files the server uses changed, see `buildFilter` in `render.yaml`). Only the maintainer merges.
+
+### Run the same checks locally
+
+```powershell
+pnpm ci:check
+```
+
+It runs typecheck, lint, test and build through Turborepo, then the game budgets. Locally the build reads your `.env.local`; CI has none, so if something only fails in CI, check that your code doesn't need an env var at build time.
 
 ## Review process
 

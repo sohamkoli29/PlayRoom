@@ -111,6 +111,7 @@ What the Blueprint configures (if you ever create the service by hand, use exact
 | Build Command | `corepack enable && pnpm install --frozen-lockfile && pnpm turbo run build --filter=@playroom/game-server` |
 | Start Command | `cd apps/game-server && node dist/index.js` |
 | Health Check Path | `/health` |
+| Auto-Deploy | After CI Checks Pass (`autoDeployTrigger: checksPass`: a push to `main` deploys only once its GitHub checks pass, see "CI and deployments" in CONTRIBUTING.md) |
 | Environment | `NODE_VERSION=22`, `SKIP_INSTALL_DEPS=true`, plus the six keys above |
 
 The build installs the workspace with the pinned `pnpm@10.14.0`, runs `prisma generate`, and bundles the server with `@playroom/shared`, `@playroom/db` and `@playroom/jigsaw-core` into `apps/game-server/dist/index.js`. If it fails at `corepack enable`, replace `corepack enable` in the Build Command with `npm install -g pnpm@10.14.0`.
