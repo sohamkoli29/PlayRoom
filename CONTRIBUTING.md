@@ -66,7 +66,10 @@ Common types: `feat`, `fix`, `docs`, `test`, `refactor`, `chore`. Use the game s
   pnpm lint
   pnpm test
   pnpm build
+  pnpm check:budgets
   ```
+
+  `pnpm check:budgets` enforces the [performance budget for games](docs/ADDING_A_GAME.md#performance-budget-for-new-games); the same check runs in CI on every PR.
 
 - **UI changes include screenshots or a short video**, on desktop and on a phone-sized screen.
 - Fill in the PR template checklist. Link the issue if there is one.

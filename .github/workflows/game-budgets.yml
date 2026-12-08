@@ -1,0 +1,36 @@
+# Fails a PR when a game goes over its performance budget:
+# client JS over 300 KB gzipped, assets over 5 MB (or oversized images/sounds,
+# or video files), or platform code importing a game directly.
+# Runs scripts/check-game-budgets.mjs; needs no secrets, database or build.
+name: Game budgets
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: game-budgets-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  budgets:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+
+      # Uses the pnpm version pinned in package.json ("packageManager").
+      - uses: pnpm/action-setup@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+
+      - run: pnpm install --frozen-lockfile
+
+      - run: pnpm check:budgets

@@ -23,6 +23,8 @@ The registry lines added by `pnpm new-game` are expected. Write "None" if there 
 - [ ] `pnpm lint` passes
 - [ ] `pnpm test` passes (new logic has Vitest tests)
 - [ ] `pnpm build` passes
+- [ ] `pnpm check:budgets` passes (client JS under 300 KB gzipped, assets under 5 MB, no video)
+- [ ] Game state stays under 2 MB, no tick loop faster than 20 per second, no heavy server dependency without approval
 - [ ] Every socket payload and API body is validated with a Zod schema from `packages/shared`
 - [ ] The server decides outcomes and points; the client sends inputs only
 - [ ] No per-move database writes; games don't import `@playroom/db`

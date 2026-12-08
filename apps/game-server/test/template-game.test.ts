@@ -63,6 +63,15 @@ describe("Template Game", () => {
     expect(sent.at(-1)).toMatchObject({ event: TemplateGameEvents.State, to: "b" });
   });
 
+  it("keeps the room's state under the 2 MB budget", () => {
+    // Grow this scenario with your game: the biggest board, every player, a long game.
+    const game = new TemplateGameModule(() => 1_000);
+    const { ctx } = fakeContext();
+    game.onInit(ctx);
+    for (let i = 0; i < 1_000; i++) game.onEvent(ctx, i % 2 ? "a" : "b", TemplateGameEvents.Press, undefined);
+    expect(JSON.stringify(game.getState()).length).toBeLessThan(2 * 1024 * 1024);
+  });
+
   it("ends the game with every player's score when the round runs out", () => {
     vi.useFakeTimers();
     const game = new TemplateGameModule();

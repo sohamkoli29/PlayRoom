@@ -220,6 +220,7 @@ Also in Milestone 11: game sounds (mute with the speaker button next to **Leave*
 | `pnpm db:seed` | Insert the default games (idempotent) |
 | `pnpm db:studio` | Open Prisma Studio |
 | `pnpm posters:prepare` | Resize `apps/web/posters-src/` into the built-in posters and regenerate the manifest |
+| `pnpm check:budgets` | Check every game's client JS and asset sizes against the performance budget (also runs in CI) |
 | `pnpm new-game <slug> "<Name>"` | Scaffold a new game from the templates (see [docs/ADDING_A_GAME.md](docs/ADDING_A_GAME.md)); add `--dry-run` to preview |
 
 ## Deploying

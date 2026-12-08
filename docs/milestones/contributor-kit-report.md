@@ -69,6 +69,16 @@ docs: add contributor guides, AI agent rules, GitHub templates and pnpm new-game
 - The template is exported from `@playroom/shared` (so its server and web halves compile), but not registered anywhere, so it can never be played.
 - The CODE_OF_CONDUCT enforcement contact is the maintainer's GitHub handle; no email is published.
 
+## 6b. Addendum (2026-12-09): performance budget for new games
+
+- Section "Performance budget for new games" in `docs/ADDING_A_GAME.md` and `AGENTS.md`; also in CONTRIBUTING, the PR template, the README scripts table and the definition of done.
+- `scripts/check-game-budgets.mjs` (`pnpm check:budgets`): esbuild-bundles each registered game view, leaving out platform code and platform npm packages, and fails over 300 KB gzipped. It also fails if a game's assets (`apps/web/public/games/<slug>/` + thumbnail; jigsaw also `public/posters/`) total over 5 MB, an image is over 500 KB, a sound is over 100 KB, a video file appears, or a platform file imports a game folder. The two known jigsaw imports in `lobby.tsx` and `settings-summary.tsx` are allow-listed. `esbuild` 0.28.2 was added as a root dev dependency.
+- `.github/workflows/game-budgets.yml` runs it on every PR and push to `main` (no secrets needed).
+- The template test now asserts the state stays under 2 MB. The tick-rate, heavy-dependency and per-move-write rules are review items; they can't be checked reliably by static analysis.
+- Current numbers: jigsaw 122.5 KB gzipped and 1.01 MB of assets; click-race 1.4 KB; template 1.0 KB.
+- Verified: the check fails on a 6 MB folder, a video file, a 200 KB WAV, a platform file importing a game, and a 604 KB gzipped view. A generated game is picked up automatically.
+- Commit: `ci(games): add performance budget for new games and a CI size check`
+
 ## 7. Open decisions
 
 - **License** (no LICENSE file added): MIT, Apache-2.0, AGPL-3.0, or keep it unlicensed/private (see the thread).

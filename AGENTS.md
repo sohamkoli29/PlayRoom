@@ -25,6 +25,7 @@ apps/game-server/src/games/<slug>/
 apps/game-server/test/<slug>.test.ts
 apps/web/games/<slug>/
 apps/web/public/games/<slug>.*
+apps/web/public/games/<slug>/
 ```
 
 plus the one-line registry entries that `pnpm new-game` inserts at the `// pnpm new-game:` markers (`packages/shared/src/index.ts`, `packages/shared/src/schemas/room.ts`, `apps/game-server/src/games/registry.ts`, `apps/web/games/registry.ts`, `apps/web/games/catalog.ts`, `packages/db/prisma/seed.ts`).
@@ -57,6 +58,17 @@ Checklist for game code:
 - The view parses server payloads with the shared schemas and never computes points.
 - HUD elements near corners have `data-dock-avoid`; don't bind keys M, V, C or Esc.
 
+## Performance budget for new games
+
+Stay inside these limits; `pnpm check:budgets` and the **Game budgets** CI workflow fail the PR otherwise. Details: [docs/ADDING_A_GAME.md](docs/ADDING_A_GAME.md#performance-budget-for-new-games).
+
+- **Client:** load the game only through its lazy entry in `apps/web/games/registry.ts`. The game's own JS (its folder plus npm packages the platform doesn't already ship) stays under **300 KB gzipped**. Never import a game folder from platform code.
+- **Assets:** under **5 MB per game** in total, in `apps/web/public/games/<slug>/` plus the thumbnail. Images are compressed WebP or JPEG (SVG for drawings), each under **500 KB**, posters included. Sounds are short OGG or MP3, each under **100 KB**. No video files.
+- **Server:** game state per room under **2 MB** (keep the state-size test the generator creates). No tick loop faster than **20 per second**. No heavy server dependencies (physics, AI/ML, large data files) without the maintainer's approval: ask the human first. Clear every timer and drop all state in `dispose()`, which runs at game over and on room close.
+- **Database:** written only at game end, by the platform. No per-move writes.
+
+Before adding any npm dependency to a game, say what it is and its gzipped size, and prefer plain code or a smaller package.
+
 ## Code style
 
 - TypeScript strict; no `any` (use `unknown` and parse). Imports between workspace TS files use `.ts` extensions in `packages/*` and `apps/game-server`.
@@ -67,13 +79,14 @@ Checklist for game code:
 
 ## Commands to run before opening a PR
 
-Run all four from the repo root and fix every error before you say the work is done:
+Run all five from the repo root and fix every error before you say the work is done:
 
 ```powershell
 pnpm typecheck
 pnpm lint
 pnpm test
 pnpm build
+pnpm check:budgets
 ```
 
 Then do the two-browser manual test in [docs/ADDING_A_GAME.md](docs/ADDING_A_GAME.md#two-browser-manual-test) for anything players see. If a check can't run (for example no dev keys), say exactly which one and why; don't claim it passed.

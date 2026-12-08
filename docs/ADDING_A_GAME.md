@@ -11,7 +11,7 @@ pnpm typecheck; pnpm lint; pnpm test
 
 That creates a small working game (a timed "press the button" round) in every package and registers it. You then replace its rules and board with yours. The rest of this guide explains what was generated and how the pieces fit.
 
-Contents: [What the platform gives you](#what-the-platform-gives-every-game) · [Folder layout](#folder-layout) · [The generator](#the-generator-pnpm-new-game) · [Registering](#registering-a-game) · [Contracts](#the-contracts) · [Event lifecycle](#event-lifecycle) · [Settings](#settings) · [Scoring and persistence](#scoring-and-persistence) · [The dock and video](#the-dock-and-the-video-call) · [Testing](#testing) · [Definition of done](#definition-of-done-for-a-new-game) · [Walkthrough: Click Race](#walkthrough-click-race-the-minimal-real-game) · [Known limits](#known-platform-limits)
+Contents: [What the platform gives you](#what-the-platform-gives-every-game) · [Folder layout](#folder-layout) · [The generator](#the-generator-pnpm-new-game) · [Registering](#registering-a-game) · [Contracts](#the-contracts) · [Event lifecycle](#event-lifecycle) · [Settings](#settings) · [Scoring and persistence](#scoring-and-persistence) · [The dock and video](#the-dock-and-the-video-call) · [Performance budget](#performance-budget-for-new-games) · [Testing](#testing) · [Definition of done](#definition-of-done-for-a-new-game) · [Walkthrough: Click Race](#walkthrough-click-race-the-minimal-real-game) · [Known limits](#known-platform-limits)
 
 ## What the platform gives every game
 
@@ -51,7 +51,8 @@ apps/game-server/test/<slug>.test.ts
 
 apps/web/games/<slug>/
   <slug>-view.tsx    Default-exported game view (add components, hooks, a store here)
-apps/web/public/games/<slug>.svg
+apps/web/public/games/<slug>.svg    Catalogue thumbnail
+apps/web/public/games/<slug>/       Optional: the game's images and sounds (counted in its 5 MB budget)
 ```
 
 The starter templates live at the same places under `_template` (`packages/shared/src/games/_template/`, `apps/game-server/src/games/_template/`, `apps/web/games/_template/`, `apps/game-server/test/template-game.test.ts`, `apps/web/public/games/_template.svg`). They compile, lint and run their tests with the rest of the repo, but they are not registered, so the template is never playable. Don't edit them for your game; copy them with the generator.
@@ -291,6 +292,42 @@ To keep the board usable with the floating bubble:
 - Don't bind the dock's shortcut keys: **M** (mic), **V** (camera), **C** (chat) and **Esc**. Ignore key presses while focus is in an input or textarea.
 - The page reserves bottom space for the bubble on phones; make the board scroll or scale rather than assuming the full viewport height.
 
+## Performance budget for new games
+
+PlayRoom runs on free tiers and on friends' phones, so every game stays inside these limits. `pnpm check:budgets` checks the client and asset limits, and the **Game budgets** GitHub Actions workflow (`.github/workflows/game-budgets.yml`) runs it on every pull request; a PR over budget fails.
+
+| Area | Budget | Checked by |
+| --- | --- | --- |
+| **Client** | Each game is lazy-loaded by slug through `apps/web/games/registry.ts` (`next/dynamic`, `ssr: false`) | Review |
+| | The game's own JS (its folder plus npm packages the platform doesn't already ship) under **300 KB gzipped** | `pnpm check:budgets` |
+| | No game code in the shared/platform bundle: platform files never import `apps/web/games/<slug>/` | `pnpm check:budgets` |
+| **Assets** | Under **5 MB per game** in total: `apps/web/public/games/<slug>/` plus the thumbnail | `pnpm check:budgets` |
+| | Images as compressed WebP or JPEG (SVG for drawings), each under **500 KB** (posters included) | `pnpm check:budgets` (PNG/GIF warn) |
+| | Sounds as short OGG or MP3, each under **100 KB** | `pnpm check:budgets` (WAV warns) |
+| | No video files | `pnpm check:budgets` |
+| **Server** | Game state per room under **2 MB** (`JSON.stringify(getState())`) | Your unit test |
+| | No tick loop faster than **20 per second** (`setInterval` of 50 ms or more); prefer event-driven updates | Review |
+| | No heavy server dependencies (physics engines, AI/ML models, large word lists) without maintainer approval | Review |
+| | Every timer and all state cleaned up in `dispose()`, which runs at game over and on room close | Your unit test, review |
+| **Database** | Written only at game end, by the platform; no per-move writes, and games never import `@playroom/db` | Review |
+
+Run it locally before you push:
+
+```powershell
+pnpm check:budgets
+```
+
+```text
+game          client JS (gzip)            assets                result
+click-race    1.4 KB / 300.0 KB           0.00 MB / 5.00 MB     ok
+jigsaw        122.5 KB / 300.0 KB         1.01 MB / 5.00 MB     ok
+_template     1.0 KB / 300.0 KB           0.00 MB / 5.00 MB     ok
+```
+
+How the client number is measured: the script bundles the game's view with esbuild (minified, gzipped), leaving out platform code from `apps/web` and the npm packages every room page already loads (React, Next.js, zod, lucide-react, sonner, zustand, framer-motion, the shadcn/Base UI components and `@playroom/shared`; the list is `PLATFORM_PACKAGES` in `scripts/check-game-budgets.mjs`). Everything else the game imports, such as a canvas or physics library, counts. Before reaching for a big library, check whether a small one or plain code does the job.
+
+Keeping server state small: store only what the rules need (ids, positions, scores), send deltas for frequent changes and the full snapshot only from `onJoin`, and use `volatile` broadcasts for live drags. The generated test includes a state-size check; keep it and grow the scenario as your game grows.
+
 ## Testing
 
 ### Unit tests (Vitest)
@@ -344,7 +381,8 @@ Use two browsers (or a normal and a private window) signed in with two Google ac
 - [ ] Every timer is cleared in `dispose()`; `endGame` is called exactly once with every player.
 - [ ] No database access and no new env vars in the game; no paid services.
 - [ ] Vitest tests for the rules pass.
-- [ ] `pnpm typecheck`, `pnpm lint`, `pnpm test` and `pnpm build` pass.
+- [ ] `pnpm typecheck`, `pnpm lint`, `pnpm test`, `pnpm build` and `pnpm check:budgets` pass.
+- [ ] Within the [performance budget](#performance-budget-for-new-games): client JS under 300 KB gzipped, assets under 5 MB, state under 2 MB, no tick loop faster than 20 per second, no heavy server dependency without approval.
 - [ ] The two-browser checklist above passes, including a phone-sized screen.
 - [ ] Real thumbnail (400 × 240), description, `minPlayers`/`maxPlayers` and a `GAME_RULES` line.
 - [ ] Seed row committed with `enabled: false`.
