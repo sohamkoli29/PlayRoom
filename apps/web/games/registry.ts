@@ -17,6 +17,10 @@ const registry: Record<string, ComponentType<GameViewProps>> = {
     ssr: false,
     loading: GameLoading,
   }),
+  "missing-word": dynamic(() => import("./missing-word/missing-word-view"), {
+    ssr: false,
+    loading: GameLoading,
+  }),
   // pnpm new-game: entries go above this line
 };
 

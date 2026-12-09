@@ -38,6 +38,8 @@ import { SettingsSummary } from "./settings-summary";
 import { ShareButtons } from "./share-buttons";
 import { StartButton } from "./start-button";
 import { useRoomFeedback } from "./use-room-feedback";
+import { MissingWordSettingsPanel } from "@/games/missing-word/settings-panel";
+
 
 const STATUS_LABEL: Record<RoomInfo["status"], string> = {
   LOBBY: "In lobby",
@@ -226,7 +228,13 @@ export function Lobby({ initial, youId }: Props) {
                   )}
                 </CardHeader>
                 <CardContent>
-                  {isHost && inLobby && game.slug === "jigsaw" ? (
+                  {game.slug === "missing-word" ? (
+  <MissingWordSettingsPanel
+    settings={settings}
+    disabled={!isHost || !inLobby || !connected}
+    onChange={actions.updateSettings}
+  />
+) : isHost && inLobby && game.slug === "jigsaw" ? (
                     <JigsawSettingsPanel
                       code={code}
                       settings={settings}

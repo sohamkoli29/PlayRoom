@@ -43,6 +43,16 @@ const games = [
     maxPlayers: 8,
     enabled: false,
   },
+  {
+    // Added by pnpm new-game. Set enabled: true only on your own dev database.
+    slug: "missing-word",
+    name: "Missing Word",
+    description: "One or two sentences about Missing Word.",
+    thumbnail: "/games/missing-word.svg",
+    minPlayers: 1,
+    maxPlayers: 8,
+    enabled: true,
+  },
   // pnpm new-game: games go above this line
 ];
 

@@ -16,4 +16,5 @@ export * from "./schemas/call.ts";
 export * from "./socket-types.ts";
 // Starter game copied by `pnpm new-game` (not registered, so never playable).
 export * from "./games/_template/index.ts";
+export * from "./games/missing-word/index.ts";
 // pnpm new-game: exports go above this line

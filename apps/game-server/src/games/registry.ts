@@ -1,6 +1,7 @@
 import type { GameModuleFactory } from "./GameModule.ts";
 import { createClickRace } from "./click-race/ClickRaceGame.ts";
 import { createJigsaw } from "./jigsaw/JigsawGame.ts";
+import { createMissingWord } from "./missing-word/MissingWordModule.ts";
 // pnpm new-game: imports go above this line
 
 /**
@@ -10,6 +11,7 @@ import { createJigsaw } from "./jigsaw/JigsawGame.ts";
 const registry: Record<string, GameModuleFactory> = {
   "click-race": createClickRace,
   jigsaw: createJigsaw,
+  "missing-word": createMissingWord,
   // pnpm new-game: entries go above this line
 };
 
