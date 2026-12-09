@@ -38,7 +38,7 @@ import { SettingsSummary } from "./settings-summary";
 import { ShareButtons } from "./share-buttons";
 import { StartButton } from "./start-button";
 import { useRoomFeedback } from "./use-room-feedback";
-import { MissingWordSettingsPanel } from "@/games/missing-word/settings-panel";
+import { MissingWordSettingsPanel } from "./missing-word-settings";
 
 
 const STATUS_LABEL: Record<RoomInfo["status"], string> = {
